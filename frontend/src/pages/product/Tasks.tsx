@@ -31,7 +31,7 @@ export const isOverdue = (t: Task) => isOpen(t) && !!t.due_date && t.due_date < 
 
 /* ---------------- Compact card ---------------- */
 export function TaskCard({ t, onOpen, showProduct }: { t: Task; onOpen: (t: Task) => void; showProduct?: boolean }) {
-  const { user } = useAuth();
+  const { user, has } = useAuth();
   const overdue = isOverdue(t);
   const isNew = t.status === 'todo' && t.assigned_to === user?.id && !t.seen_at;
   return (
@@ -180,7 +180,7 @@ export function TaskForm({ productId, task, preset, people, onClose, onSaved }: 
 
 /* ---------------- Detail: progress, comments, links, completion ---------------- */
 export function TaskDetail({ productId, taskId, people, onClose, onChanged }: { productId: number; taskId: number; people: Person[]; onClose: () => void; onChanged: () => void }) {
-  const { user, can } = useAuth();
+  const { user, can, has } = useAuth();
   const toast = useToast();
   const { data: t, reload } = useData<Task & { comments: Comment[] }>(`/products/${productId}/tasks/${taskId}`);
   const [progress, setProgress] = useState<number | null>(null);
@@ -192,7 +192,7 @@ export function TaskDetail({ productId, taskId, people, onClose, onChanged }: { 
   useEffect(() => { if (t) setProgress(t.progress); }, [t?.progress]);
 
   if (!t) return <Modal title="Task" onClose={onClose}><Loading /></Modal>;
-  const mine = can('admin') || (can('manager') && (t.assigned_to === user?.id || t.assigned_to === null));
+  const mine = has('tasks.manage') || (can('manager') && (t.assigned_to === user?.id || t.assigned_to === null));
   const refresh = () => { reload(); onChanged(); };
   const run = async (fn: () => Promise<unknown>, ok?: string) => {
     setBusy(true);
@@ -202,13 +202,13 @@ export function TaskDetail({ productId, taskId, people, onClose, onChanged }: { 
   return (
     <Modal title={t.product_name} onClose={onClose} wide footer={
       <>
-        {can('admin') && <button className="btn btn-ghost btn-danger" style={{ marginRight: 'auto' }} onClick={() => window.confirm(`Delete "${t.title}"? Files and links stay in the library.`) && run(async () => { await api.del(`/products/${productId}/tasks/${t.id}`); onClose(); }, 'Task deleted')}><Trash2 size={15} /> Delete</button>}
-        {can('admin') && isOpen(t) && <button className="btn" disabled={busy} title="Email this task to the assignee again" onClick={() => window.confirm('Send the reminder email again?') && run(async () => {
+        {has('tasks.manage') && <button className="btn btn-ghost btn-danger" style={{ marginRight: 'auto' }} onClick={() => window.confirm(`Delete "${t.title}"? Files and links stay in the library.`) && run(async () => { await api.del(`/products/${productId}/tasks/${t.id}`); onClose(); }, 'Task deleted')}><Trash2 size={15} /> Delete</button>}
+        {has('tasks.manage') && isOpen(t) && <button className="btn" disabled={busy} title="Email this task to the assignee again" onClick={() => window.confirm('Send the reminder email again?') && run(async () => {
           const r = await api.post<{ attempted: number; sent: number; failed: string[] }>(`/products/${productId}/tasks/${t.id}/remind`, {});
           if (r.failed.length) throw new Error(`Sent ${r.sent} of ${r.attempted}. ${r.failed[0]}`);
           toast(`Reminder emailed to ${r.sent} ${r.sent === 1 ? 'person' : 'people'}`);
         })}><BellRing size={15} /> Send reminder again</button>}
-        {can('admin') && <button className="btn" onClick={() => setEditing(true)}><Pencil size={15} /> {t.status === 'draft' ? 'Review & send' : 'Edit'}</button>}
+        {has('tasks.manage') && <button className="btn" onClick={() => setEditing(true)}><Pencil size={15} /> {t.status === 'draft' ? 'Review & send' : 'Edit'}</button>}
         {mine && t.status === 'todo' && <button className="btn" disabled={busy} onClick={() => run(() => api.patch(`/products/${productId}/tasks/${t.id}/status`, { status: 'in_progress' }), 'Started')}><Play size={15} /> Start</button>}
         {mine && isOpen(t) && <button className="btn btn-primary" disabled={busy} onClick={() => setCompleting(true)}><Check size={15} /> Mark completed</button>}
         {mine && t.status === 'done' && <button className="btn" disabled={busy} onClick={() => run(() => api.patch(`/products/${productId}/tasks/${t.id}/status`, { status: 'todo' }), 'Reopened')}><RotateCcw size={15} /> Reopen</button>}
@@ -247,7 +247,7 @@ export function TaskDetail({ productId, taskId, people, onClose, onChanged }: { 
           </div>
         )}
 
-        {t.status !== 'draft' && (mine || can('admin')) && <TimeSection taskId={t.id} open={isOpen(t)} canTrack={mine} onChange={refresh} />}
+        {t.status !== 'draft' && (mine || has('tasks.manage')) && <TimeSection taskId={t.id} open={isOpen(t)} canTrack={mine} onChange={refresh} />}
 
         {t.description && <div><div className="lbl muted" style={{ fontSize: 12.5, fontWeight: 500 }}>Description</div><p style={{ whiteSpace: 'pre-wrap' }}>{t.description}</p></div>}
         {t.instructions && <div><div className="lbl muted" style={{ fontSize: 12.5, fontWeight: 500 }}>Instructions</div><p style={{ whiteSpace: 'pre-wrap' }}>{t.instructions}</p></div>}
@@ -298,7 +298,7 @@ export function TaskDetail({ productId, taskId, people, onClose, onChanged }: { 
               </div>
             ))}
           </div>
-          {mine && t.status !== 'draft' && <CommentBox productId={productId} taskId={t.id} isAdmin={can('admin')} onPosted={refresh} />}
+          {mine && t.status !== 'draft' && <CommentBox productId={productId} taskId={t.id} isAdmin={has('tasks.manage')} onPosted={refresh} />}
         </div>
       </div>
       {editing && <TaskForm productId={productId} task={t} people={people} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); refresh(); }} />}
@@ -466,17 +466,17 @@ function CompleteTask({ t, onClose, onDone }: { t: Task; onClose: () => void; on
 
 /* ---------------- Product Tasks tab ---------------- */
 export default function ProductTasks({ productId, members }: { productId: number; members: Person[] }) {
-  const { can } = useAuth();
+  const { can, has } = useAuth();
   const [params, setParams] = useSearchParams();
   const openId = Number(params.get('task')) || null;
   const [filter, setFilter] = useState<'open' | 'drafts' | 'done' | 'all'>('open');
   const { data, error, loading, reload } = useData<Task[]>(`/products/${productId}/tasks`);
-  const people = useData<(Person & { active: boolean })[]>(can('admin') ? '/users' : null);
+  const people = useData<(Person & { active: boolean })[]>(has('tasks.manage') ? '/users/directory' : null);
   const [creating, setCreating] = useState(false);
   if (loading && !data) return <Loading />;
   if (error || !data) return <ErrorBox error={error || ''} retry={reload} />;
 
-  const assignable: Person[] = can('admin') ? (people.data || []).filter((u) => u.active && u.role !== 'viewer') : members;
+  const assignable: Person[] = has('tasks.manage') ? (people.data || []).filter((u) => u.active && u.role !== 'viewer') : members;
   const drafts = data.filter((t) => t.status === 'draft');
   const list = data.filter((t) => filter === 'all' ? t.status !== 'draft' : filter === 'drafts' ? t.status === 'draft' : filter === 'done' ? t.status === 'done' || t.status === 'cancelled' : isOpen(t));
   const openCount = data.filter(isOpen).length;
@@ -487,15 +487,15 @@ export default function ProductTasks({ productId, members }: { productId: number
       <div className="row" style={{ justifyContent: 'space-between', marginBottom: 14 }}>
         <div className="seg" role="group" aria-label="Filter">
           <button className={filter === 'open' ? 'on' : ''} onClick={() => setFilter('open')}>Open ({openCount})</button>
-          {can('admin') && <button className={filter === 'drafts' ? 'on' : ''} onClick={() => setFilter('drafts')}>Drafts ({drafts.length})</button>}
+          {has('tasks.manage') && <button className={filter === 'drafts' ? 'on' : ''} onClick={() => setFilter('drafts')}>Drafts ({drafts.length})</button>}
           <button className={filter === 'done' ? 'on' : ''} onClick={() => setFilter('done')}>Completed</button>
           <button className={filter === 'all' ? 'on' : ''} onClick={() => setFilter('all')}>All</button>
         </div>
-        {can('admin') && (
+        {has('tasks.manage') && (
           <button className="btn btn-primary" onClick={() => setCreating(true)}><Plus /> New task <Sparkles size={14} style={{ opacity: 0.8 }} /></button>
         )}
       </div>
-      {can('admin') && drafts.length > 0 && filter === 'open' && (
+      {has('tasks.manage') && drafts.length > 0 && filter === 'open' && (
         <button className="notice info" style={{ width: '100%', marginBottom: 12, border: 0, cursor: 'pointer', textAlign: 'left' }} onClick={() => setFilter('drafts')}>
           <Sparkles /><span><b>{drafts.length} draft{drafts.length > 1 ? 's' : ''}</b> waiting for your review. Nobody sees drafts until you send them.</span>
         </button>
@@ -503,7 +503,7 @@ export default function ProductTasks({ productId, members }: { productId: number
       {list.length === 0 ? (
         <div className="panel empty">
           <h3>{filter === 'open' ? 'No open tasks' : filter === 'drafts' ? 'No drafts' : 'Nothing here yet'}</h3>
-          <p>{can('admin') ? 'Press New task — AI suggests tasks from this product\'s data, or write your own.' : 'New tasks from the admin appear here, and you get an email.'}</p>
+          <p>{has('tasks.manage') ? 'Press New task — AI suggests tasks from this product\'s data, or write your own.' : 'New tasks from the admin appear here, and you get an email.'}</p>
         </div>
       ) : list.map((t) => <TaskCard key={t.id} t={t} onOpen={(x) => setOpen(x.id)} />)}
       {openId && <TaskDetail productId={productId} taskId={openId} people={assignable} onClose={() => setOpen(null)} onChanged={reload} />}

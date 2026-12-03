@@ -15,8 +15,8 @@ interface Item { id: number; kind: string; title: string; body: string | null; l
 /** Bell with unread count. Polls every 30 s while the tab is visible. */
 export default function Notifications({ dark }: { dark?: boolean }) {
   const nav = useNavigate();
-  const { can } = useAuth();
-  const isAdmin = can('admin');
+  const { can, has } = useAuth();
+  const isAdmin = has('activity.view');
   const [data, setData] = useState<{ unread: number; items: Item[]; activityUnread?: number }>({ unread: 0, items: [] });
   const [tab, setTab] = useState<'mine' | 'team'>('mine');
   const [activity, setActivity] = useState<Activity[] | null>(null);

@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { can } from '../permissions.js';
 import { z } from 'zod';
 import { many, one } from '../db.js';
 import { requireRole } from '../auth.js';
@@ -63,7 +64,7 @@ router.post('/', requireRole('manager'), ah(async (req, res) => {
 router.delete('/:postId(\\d+)', requireRole('manager'), ah(async (req, res) => {
   const p = await one('SELECT * FROM posts WHERE id = $1 AND product_id = $2', [Number(req.params.postId), req.productId]);
   if (!p) return res.status(404).json({ error: 'Post not found.' });
-  if (req.user.role !== 'admin' && p.created_by !== req.user.id) return res.status(403).json({ error: 'You can only remove posts you recorded.' });
+  if (!can(req.user, 'products.manage') && p.created_by !== req.user.id) return res.status(403).json({ error: 'You can only remove posts you recorded.' });
   await one('DELETE FROM posts WHERE id = $1 RETURNING id', [p.id]);
   await audit(req, 'post.deleted', 'post', p.id, { platform: p.platform }, req.productId);
   res.json({ ok: true });

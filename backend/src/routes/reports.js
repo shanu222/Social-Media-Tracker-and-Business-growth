@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { many, one, query } from '../db.js';
 import { requireRole } from '../auth.js';
+import { requirePerm, isSuperAdmin } from '../permissions.js';
 import { audit } from '../audit.js';
 import { growthSummary, checklistCompletion, buildInsights, businessMetrics, monthlyKpis } from '../services/analytics.js';
 import { renderReportPdf } from '../services/reportPdf.js';
@@ -130,14 +131,14 @@ router.get('/:id', ah(async (req, res) => {
 router.get('/:id/pdf', ah(async (req, res) => {
   const r = await one('SELECT r.*, u.name AS created_by_name FROM reports r LEFT JOIN users u ON u.id = r.created_by WHERE r.id = $1', [Number(req.params.id)]);
   if (!r) return res.status(404).json({ error: 'Report not found.' });
-  const pdf = await renderReportPdf(req.user.role === 'admin' ? r : { ...r, data: stripSecurity(r.data) });
+  const pdf = await renderReportPdf(isSuperAdmin(req.user) ? r : { ...r, data: stripSecurity(r.data) });
   await audit(req, 'report.downloaded', 'report', r.id);
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', `attachment; filename="report-${r.id}-${r.start_date}.pdf"`);
   res.send(pdf);
 }));
 
-router.delete('/:id', requireRole('admin'), ah(async (req, res) => {
+router.delete('/:id', requirePerm('reports.manage'), ah(async (req, res) => {
   const r = await one('DELETE FROM reports WHERE id = $1 RETURNING id, storage_key', [Number(req.params.id)]);
   if (!r) return res.status(404).json({ error: 'Report not found.' });
   if (r.storage_key && storageEnabled) deleteObject(r.storage_key).catch(() => {});

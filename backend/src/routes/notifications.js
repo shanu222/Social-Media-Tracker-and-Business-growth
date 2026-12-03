@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { many, one, query } from '../db.js';
 import { requireRole } from '../auth.js';
+import { requirePerm, can } from '../permissions.js';
 import { ah } from '../util.js';
 
 /*
@@ -36,7 +37,7 @@ router.get('/', ah(async (req, res) => {
     ),
     one('SELECT count(*)::int AS n FROM notifications WHERE user_id = $1 AND read_at IS NULL', [req.user.id]),
   ]);
-  const extra = req.user.role === 'admin' ? { activityUnread: await activityUnread(req.user) } : {};
+  const extra = can(req.user, 'activity.view') ? { activityUnread: await activityUnread(req.user) } : {};
   res.json({ unread: unread.n, items, ...extra });
 }));
 
@@ -87,7 +88,7 @@ function describe(r) {
   }
 }
 
-router.get('/activity', requireRole('admin'), ah(async (req, res) => {
+router.get('/activity', requirePerm('activity.view'), ah(async (req, res) => {
   const before = req.query.before ? Number(req.query.before) : null;
   const rows = await many(
     `SELECT a.id, a.action, a.entity, a.entity_id, a.detail, a.product_id, a.created_at, a.user_id,
@@ -113,7 +114,7 @@ router.get('/activity', requireRole('admin'), ah(async (req, res) => {
   })));
 }));
 
-router.post('/activity/seen', requireRole('admin'), ah(async (req, res) => {
+router.post('/activity/seen', requirePerm('activity.view'), ah(async (req, res) => {
   await query('UPDATE users SET activity_seen_at = now() WHERE id = $1', [req.user.id]);
   res.json({ ok: true });
 }));

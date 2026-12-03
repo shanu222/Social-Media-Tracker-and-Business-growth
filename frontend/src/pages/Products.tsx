@@ -19,7 +19,7 @@ export function ProductCover({ p }: { p: { name: string; color: string | null; i
 }
 
 export default function Products() {
-  const { can } = useAuth();
+  const { can, has } = useAuth();
   const nav = useNavigate();
   const [archived, setArchived] = useState(false);
   const { data, error, loading, reload } = useData<ProductRow[]>(`/products?archived=${archived}`);
@@ -33,18 +33,18 @@ export default function Products() {
       <div className="page-head">
         <div>
           <h1>Products</h1>
-          <p>{can('admin') ? 'Every RTL product and its workspace.' : 'Your products. Open one to see your tasks.'}</p>
+          <p>{has('products.manage') ? 'Every RTL product and its workspace.' : 'Your products. Open one to see your tasks.'}</p>
         </div>
         <div className="page-actions">
-          {can('admin') && <label className="check"><input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} /> Show archived</label>}
-          {can('admin') && <button className="btn btn-primary" onClick={() => setCreating(true)}><Plus /> New product</button>}
+          {has('products.manage') && <label className="check"><input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} /> Show archived</label>}
+          {has('products.manage') && <button className="btn btn-primary" onClick={() => setCreating(true)}><Plus /> New product</button>}
         </div>
       </div>
       {data.length === 0 ? (
         <div className="panel empty">
-          <h3>{can('admin') ? 'Create your first product' : 'No products assigned yet'}</h3>
-          <p>{can('admin') ? 'Add a product, link its social accounts and assign your social media manager.' : 'Your admin will add you to products you manage.'}</p>
-          {can('admin') && <button className="btn btn-primary" onClick={() => setCreating(true)}><Plus /> New product</button>}
+          <h3>{has('products.manage') ? 'Create your first product' : 'No products assigned yet'}</h3>
+          <p>{has('products.manage') ? 'Add a product, link its social accounts and assign your social media manager.' : 'Your admin will add you to products you manage.'}</p>
+          {has('products.manage') && <button className="btn btn-primary" onClick={() => setCreating(true)}><Plus /> New product</button>}
         </div>
       ) : (
         <div className="prod-grid">
@@ -64,7 +64,7 @@ export default function Products() {
                   {p.overdue_tasks > 0 && <span className="badge badge-bad">{p.overdue_tasks} overdue</span>}
                   {p.members.length > 0 ? <span className="faint" style={{ fontSize: 12.5 }}>Managed by {p.members.map((m) => m.name).join(', ')}</span> : <span className="faint" style={{ fontSize: 12.5 }}>No manager assigned</span>}
                 </div>
-                {p.account_count === 0 && can('admin') && (
+                {p.account_count === 0 && has('products.manage') && (
                   <button className="btn btn-sm btn-primary" style={{ alignSelf: 'flex-start' }} onClick={(e) => { e.preventDefault(); nav(`/products/${p.id}?add=account`); }}>
                     <Plus size={14} /> Add accounts
                   </button>
@@ -93,7 +93,7 @@ export function ProductForm({ product, onClose, onSaved }: {
   onClose: () => void; onSaved: (id: number) => void;
 }) {
   const toast = useToast();
-  const users = useData<(User & { active: boolean })[]>('/users');
+  const users = useData<(User & { active: boolean })[]>('/users/directory');
   const team = (users.data || []).filter((u) => u.active && u.role !== 'admin');
   const types = useData<{ id: string; label: string; hint: string }[]>('/metrics/types');
   const [f, setF] = useState({

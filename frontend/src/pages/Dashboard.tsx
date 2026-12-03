@@ -59,7 +59,7 @@ export default function Dashboard() {
   const [days, setDays] = useState(30);
   const { data, error, loading, reload } = useData<Dash>(`/dashboard?days=${days}`);
   const products = useData<{ id: number; name: string; account_count: number }[]>('/products');
-  const { user, can } = useAuth();
+  const { user, can, has } = useAuth();
   const [metricId, setMetricId] = useState<number | null>(null);
 
   // Trim leading days with no data so short histories still fill the chart
@@ -146,7 +146,7 @@ export default function Dashboard() {
       </div>
 
       <UpcomingStrip />
-      {can('admin') && noAccountProducts.length > 0 && (
+      {has('products.manage') && noAccountProducts.length > 0 && (
         <div className="notice" style={{ marginBottom: 16, alignItems: 'center' }}>
           <AlertTriangle />
           <span style={{ flex: 1 }}>No accounts yet for{' '}
@@ -159,7 +159,7 @@ export default function Dashboard() {
         <div className="panel empty">
           <h3>No accounts yet</h3>
           <p>Growth charts appear once social accounts are added.</p>
-          {can('admin') && <Link className="btn btn-primary" to="/products"><Plus /> Add accounts</Link>}
+          {has('products.manage') && <Link className="btn btn-primary" to="/products"><Plus /> Add accounts</Link>}
         </div>
       ) : (
         <>
@@ -349,7 +349,7 @@ export default function Dashboard() {
             {data.goals.length === 0 ? (
               <div className="goals-empty">
                 <p className="muted">No targets set for this month.</p>
-                {can('admin') && <Link to="/kpis" className="btn btn-sm">Set targets</Link>}
+                {has('kpis.manage') && <Link to="/kpis" className="btn btn-sm">Set targets</Link>}
               </div>
             ) : data.goals.map((g) => {
               const pct = g.value === null ? 0 : g.higher_is_better ? (g.value / g.target) * 100 : g.value <= g.target ? 100 : (g.target / g.value) * 100;

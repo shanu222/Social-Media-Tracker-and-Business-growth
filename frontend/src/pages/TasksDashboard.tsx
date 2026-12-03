@@ -22,7 +22,7 @@ export default function TasksDashboard() {
   const qs = new URLSearchParams({ ...(status !== 'open' && { status }), ...(product && { product_id: product }), ...(person && { assigned_to: person }) });
   const { data, error, loading, reload } = useData<Data>(`/tasks/all?${qs}`);
   const products = useData<ProductRow[]>('/products');
-  const people = useData<{ id: number; name: string; role: string; active: boolean }[]>('/users');
+  const people = useData<{ id: number; name: string; role: string; active: boolean }[]>('/users/directory');
   const [composing, setComposing] = useState(false);
   if (loading && !data) return <Loading />;
   if (error || !data) return <ErrorBox error={error || ''} retry={reload} />;

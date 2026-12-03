@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { can } from '../permissions.js';
 import { z } from 'zod';
 import { many, one, query } from '../db.js';
 import { audit } from '../audit.js';
@@ -16,7 +17,7 @@ const MAX_MIN = Number(process.env.MAX_TIMER_HOURS || 10) * 60;
 async function taskFor(user, taskId) {
   const t = await one('SELECT id, product_id, title, assigned_to, status FROM tasks WHERE id = $1', [taskId]);
   if (!t || t.status === 'draft' || !(await canAccessProduct(user, t.product_id))) return null;
-  if (user.role !== 'admin' && t.assigned_to && t.assigned_to !== user.id) return null;
+  if (!can(user, 'tasks.manage') && t.assigned_to && t.assigned_to !== user.id) return null;
   return t;
 }
 
@@ -101,7 +102,7 @@ router.get('/task/:taskId(\\d+)', ah(async (req, res) => {
 
 router.delete('/:id(\\d+)', ah(async (req, res) => {
   const e = await one('SELECT * FROM task_time WHERE id = $1', [Number(req.params.id)]);
-  if (!e || (e.user_id !== req.user.id && req.user.role !== 'admin')) return res.status(404).json({ error: 'Entry not found.' });
+  if (!e || (e.user_id !== req.user.id && !can(req.user, 'tasks.manage'))) return res.status(404).json({ error: 'Entry not found.' });
   await query('DELETE FROM task_time WHERE id = $1', [e.id]);
   await audit(req, 'time.deleted', 'task', e.task_id, { minutes: e.minutes });
   res.json({ ok: true });

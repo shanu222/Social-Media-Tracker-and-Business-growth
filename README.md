@@ -157,6 +157,7 @@ backend/   Node.js + Express + PostgreSQL → deploy on Railway
    | `ENCRYPTION_KEY` | from `gen:secrets` (64 hex characters) |
    | `CORS_ORIGINS` | your Vercel URL, e.g. `https://growth-desk.vercel.app` (comma-separate several) |
    | `ADMIN_EMAIL` | your email |
+   | `SUPER_ADMIN_EMAIL` | optional; the one super admin account (default shahnawaz@sustainablesolution360.com). Any other admin becomes a member at start-up. |
    | `ADMIN_PASSWORD` | a strong first password (remove this variable after first sign-in) |
    | `ADMIN_NAME` | your name |
    | `APP_TIMEZONE` | `Asia/Karachi` |

@@ -8,7 +8,7 @@ interface Entry { id: number; user_id: number; user_name: string; started_at: st
 
 /** Time tracked on one task: start/stop timer, manual entry, and the log. */
 export function TimeSection({ taskId, open, canTrack, onChange }: { taskId: number; open: boolean; canTrack: boolean; onChange: () => void }) {
-  const { user, can } = useAuth();
+  const { user, can, has } = useAuth();
   const toast = useToast();
   const timer = useTimer();
   const { data, reload } = useData<{ total: number; entries: Entry[] }>(`/time/task/${taskId}`);
@@ -69,7 +69,7 @@ export function TimeSection({ taskId, open, canTrack, onChange }: { taskId: numb
             <li key={e.id}>
               <span><b>{fmtMinutes(e.minutes)}</b> · {e.user_name}{e.note && <span className="faint"> · {e.note}</span>}</span>
               <span className="faint">{e.ended_at ? timeAgo(e.started_at) : 'running'}{e.source === 'manual' ? ' · added' : ''}</span>
-              {(e.user_id === user?.id || can('admin')) && e.ended_at && <button className="btn btn-ghost btn-icon" aria-label="Delete entry" onClick={() => remove(e.id)}><Trash2 size={14} /></button>}
+              {(e.user_id === user?.id || has('tasks.manage')) && e.ended_at && <button className="btn btn-ghost btn-icon" aria-label="Delete entry" onClick={() => remove(e.id)}><Trash2 size={14} /></button>}
             </li>
           ))}
         </ul>

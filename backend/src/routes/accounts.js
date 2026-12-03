@@ -3,6 +3,7 @@ import { setupProductChecklist } from '../services/checklistTemplates.js';
 import { z } from 'zod';
 import { many, one, query, tx } from '../db.js';
 import { requireRole } from '../auth.js';
+import { requirePerm, isSuperAdmin } from '../permissions.js';
 import { audit } from '../audit.js';
 import { encrypt, decrypt } from '../crypto.js';
 import { ah, parse, zDate, zInt, today } from '../util.js';
@@ -37,7 +38,7 @@ const accountSchema = z.object({
 
 /** Login email, private notes and API tokens are company-level secrets: admin only. */
 function present(row, role) {
-  const isAdmin = role === 'admin';
+  const isAdmin = role === 'admin'; // super admin only
   const { login_email_enc, private_notes_enc, api_token_enc, ...rest } = row;
   return {
     ...rest,
@@ -46,6 +47,12 @@ function present(row, role) {
     has_api_token: Boolean(api_token_enc),
     can_sync: canSync(row.platform),
   };
+}
+
+/** Members who manage accounts can't set or change login emails, private notes or API tokens. */
+function keepSecrets(user, body) {
+  if (!isSuperAdmin(user)) { delete body.login_email; delete body.private_notes; delete body.api_token; }
+  return body;
 }
 
 const LIST_SQL = `
@@ -144,9 +151,9 @@ async function insertAccount(client, b, userId) {
 
 router.post(
   '/',
-  requireRole('admin'),
+  requirePerm('products.manage'),
   ah(async (req, res) => {
-    const body = parse(accountSchema, req.body);
+    const body = keepSecrets(req.user, parse(accountSchema, req.body));
     const dup = await one('SELECT 1 FROM accounts WHERE platform = $1 AND lower(username) = lower($2)', [body.platform, body.username]);
     if (dup) return res.status(409).json({ error: `@${body.username} on ${body.platform} is already registered.` });
     let acc = await tx((c) => insertAccount(c, body, req.user.id));
@@ -179,7 +186,7 @@ router.post(
 /** Bulk import (rows parsed from CSV in the browser). Skips duplicates. */
 router.post(
   '/import',
-  requireRole('admin'),
+  requirePerm('products.manage'),
   ah(async (req, res) => {
     const { rows } = parse(z.object({ rows: z.array(z.any()).min(1).max(500) }), req.body);
     let created = 0;
@@ -187,6 +194,7 @@ router.post(
     await tx(async (c) => {
       for (const [i, raw] of rows.entries()) {
         const r = accountSchema.safeParse(raw);
+        if (r.success) keepSecrets(req.user, r.data);
         if (!r.success) {
           skipped.push({ row: i + 1, reason: r.error.issues[0].path.join('.') + ' ' + r.error.issues[0].message });
           continue;
@@ -210,12 +218,13 @@ router.post(
 
 router.put(
   '/:id(\\d+)',
-  requireRole('admin'),
+  requirePerm('products.manage'),
   ah(async (req, res) => {
     const id = Number(req.params.id);
-    const body = parse(accountSchema.extend({ archived: z.boolean().optional() }), req.body);
+    const body = keepSecrets(req.user, parse(accountSchema.extend({ archived: z.boolean().optional() }), req.body));
     const current = await one('SELECT * FROM accounts WHERE id = $1', [id]);
     if (!current) return res.status(404).json({ error: 'Account not found.' });
+    if (!isSuperAdmin(req.user)) { body.two_factor_enabled = current.two_factor_enabled; req.body.clear_api_token = false; }
     // Keep encrypted values when the client didn't send them (e.g. viewer-masked forms)
     const loginEnc = body.login_email === undefined ? current.login_email_enc : encrypt(body.login_email);
     const notesEnc = body.private_notes === undefined ? current.private_notes_enc : encrypt(body.private_notes);
@@ -273,7 +282,7 @@ router.post(
 
 router.delete(
   '/:id(\\d+)',
-  requireRole('admin'),
+  requirePerm('products.manage'),
   ah(async (req, res) => {
     const id = Number(req.params.id);
     const acc = await one('DELETE FROM accounts WHERE id = $1 RETURNING brand, username', [id]);

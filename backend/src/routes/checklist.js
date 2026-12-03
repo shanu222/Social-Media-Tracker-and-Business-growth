@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { many, one, query, tx } from '../db.js';
 import { requireRole } from '../auth.js';
+import { requirePerm } from '../permissions.js';
 import { audit } from '../audit.js';
 import { canAccessProduct, productIdsFor } from '../access.js';
 import { PRODUCT_TYPES } from '../services/kpiTemplates.js';
@@ -111,13 +112,13 @@ router.post('/toggle', requireRole('manager'), ah(async (req, res) => {
 }));
 
 /** Admin: the suggested routine for a product, and adding chosen items back */
-router.get('/suggestions', requireRole('admin'), ah(async (req, res) => {
+router.get('/suggestions', requirePerm('kpis.manage'), ah(async (req, res) => {
   const scope = await scopeOf(req);
   if (scope === 'company') return res.json([]);
   res.json(await tx((c) => suggestionsFor(c, scope)));
 }));
 
-router.post('/setup', requireRole('admin'), ah(async (req, res) => {
+router.post('/setup', requirePerm('kpis.manage'), ah(async (req, res) => {
   const b = parse(z.object({ scope: z.number().int().positive(), keys: z.array(z.string().max(40)).max(80) }), req.body);
   await scopeOf(req);
   const added = await tx(async (c) => {
@@ -135,7 +136,7 @@ const taskSchema = z.object({
   frequency: z.enum(['daily', 'weekly', 'monthly']),
 });
 
-router.post('/tasks', requireRole('admin'), ah(async (req, res) => {
+router.post('/tasks', requirePerm('kpis.manage'), ah(async (req, res) => {
   const b = parse(taskSchema, req.body);
   // The product comes from ?scope= (the body's `scope` field is the task's group label)
   const sc = await scopeOf({ user: req.user, query: { scope: req.query.scope ?? 'company' }, body: {} });
@@ -149,7 +150,7 @@ router.post('/tasks', requireRole('admin'), ah(async (req, res) => {
   res.status(201).json(t);
 }));
 
-router.put('/tasks/:id(\\d+)', requireRole('admin'), ah(async (req, res) => {
+router.put('/tasks/:id(\\d+)', requirePerm('kpis.manage'), ah(async (req, res) => {
   const b = parse(taskSchema, req.body);
   const t = await one('UPDATE checklist_tasks SET title=$2, scope=$3, frequency=$4 WHERE id=$1 RETURNING *', [
     Number(req.params.id), b.title, b.scope || null, b.frequency,
@@ -158,7 +159,7 @@ router.put('/tasks/:id(\\d+)', requireRole('admin'), ah(async (req, res) => {
   res.json(t);
 }));
 
-router.delete('/tasks/:id(\\d+)', requireRole('admin'), ah(async (req, res) => {
+router.delete('/tasks/:id(\\d+)', requirePerm('kpis.manage'), ah(async (req, res) => {
   // Soft-delete keeps past ticks; a removed suggestion is not re-added automatically
   await query('UPDATE checklist_tasks SET active = FALSE WHERE id = $1', [Number(req.params.id)]);
   await audit(req, 'checklist.removed', 'checklist', req.params.id);

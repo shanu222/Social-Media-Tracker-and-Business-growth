@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { requireRole } from '../auth.js';
+import { requirePerm } from '../permissions.js';
 import { audit } from '../audit.js';
 import { requireProductAccess } from '../access.js';
 import { suggestTasks, productBrief } from '../services/ai.js';
@@ -13,7 +14,7 @@ import { ah, parse } from '../util.js';
  * and includes a plain-text product brief to plan from.
  */
 const router = Router({ mergeParams: true });
-router.use(requireRole('admin'), requireProductAccess());
+router.use(requirePerm('tasks.manage'), requireProductAccess());
 
 router.post('/suggest', ah(async (req, res) => {
   const b = parse(z.object({

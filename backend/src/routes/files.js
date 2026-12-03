@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { canAny } from '../permissions.js';
 import multer from 'multer';
 import crypto from 'node:crypto';
 import path from 'node:path';
@@ -171,7 +172,7 @@ router.get('/:id/download', ah(async (req, res) => {
 router.delete('/:id', requireRole('manager'), ah(async (req, res) => {
   const existing = await loadFile(req);
   if (!existing) return res.status(404).json({ error: 'File not found.' });
-  if (req.user.role !== 'admin' && existing.uploaded_by !== req.user.id) return res.status(403).json({ error: 'You can only delete files you uploaded.' });
+  if (!canAny(req.user, ['tasks.manage', 'products.manage']) && existing.uploaded_by !== req.user.id) return res.status(403).json({ error: 'You can only delete files you uploaded.' });
   const f = await one('DELETE FROM files WHERE id = $1 RETURNING *', [existing.id]);
   if (storageEnabled) await deleteObject(f.storage_key).catch(() => {});
   await audit(req, 'file.deleted', 'file', f.id, { name: f.name }, f.product_id);

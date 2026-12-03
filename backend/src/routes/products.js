@@ -5,6 +5,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { many, one, query, tx } from '../db.js';
 import { requireRole } from '../auth.js';
+import { requirePerm } from '../permissions.js';
 import { audit } from '../audit.js';
 import { requireProductAccess, productIdsFor } from '../access.js';
 import { notify } from '../notify.js';
@@ -52,7 +53,7 @@ router.get('/', ah(async (req, res) => {
   res.json(await Promise.all(rows.map(withImage)));
 }));
 
-router.post('/', requireRole('admin'), ah(async (req, res) => {
+router.post('/', requirePerm('products.manage'), ah(async (req, res) => {
   const b = parse(productSchema, req.body);
   const p = await tx(async (c) => {
     const { rows } = await c.query(
@@ -105,7 +106,7 @@ router.get('/:productId(\\d+)', requireProductAccess(), ah(async (req, res) => {
   res.json({ product: await withImage(p), members, accounts, tasks: counts, posts30: posts30.n });
 }));
 
-router.put('/:productId(\\d+)', requireRole('admin'), requireProductAccess(), ah(async (req, res) => {
+router.put('/:productId(\\d+)', requirePerm('products.manage'), requireProductAccess(), ah(async (req, res) => {
   const b = parse(productSchema.extend({ archived: z.boolean().optional() }), req.body);
   const id = req.productId;
   const before = await many('SELECT user_id FROM product_members WHERE product_id = $1', [id]);
@@ -128,7 +129,7 @@ router.put('/:productId(\\d+)', requireRole('admin'), requireProductAccess(), ah
   res.json(p);
 }));
 
-router.delete('/:productId(\\d+)', requireRole('admin'), requireProductAccess(), ah(async (req, res) => {
+router.delete('/:productId(\\d+)', requirePerm('products.manage'), requireProductAccess(), ah(async (req, res) => {
   const p = await one('DELETE FROM products WHERE id = $1 RETURNING name, image_key', [req.productId]);
   if (p?.image_key && storageEnabled) deleteObject(p.image_key).catch(() => {});
   await audit(req, 'product.deleted', 'product', req.productId, { name: p?.name });
@@ -148,7 +149,7 @@ const imageUpload = multer({
   },
 });
 
-router.post('/:productId(\\d+)/image', requireRole('admin'), requireProductAccess(), imageUpload.single('file'), ah(async (req, res) => {
+router.post('/:productId(\\d+)/image', requirePerm('products.manage'), requireProductAccess(), imageUpload.single('file'), ah(async (req, res) => {
   if (!storageEnabled) return res.status(503).json({ error: 'Cloud storage is not configured.' });
   if (!req.file) return res.status(400).json({ error: 'Choose an image.' });
   const key = `products/${req.productId}/${crypto.randomUUID()}${path.extname(req.file.originalname).toLowerCase() || '.jpg'}`;

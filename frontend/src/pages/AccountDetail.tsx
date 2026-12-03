@@ -10,7 +10,7 @@ interface Review { month: string; best_post: string | null; why_worked: string |
 
 export default function AccountDetail() {
   const { id } = useParams();
-  const { can } = useAuth();
+  const { can, has } = useAuth();
   const nav = useNavigate();
   const { data, error, loading, reload } = useData<{ account: Account; history: Snap[]; reviews: Review[] }>(`/accounts/${id}`);
   const [editing, setEditing] = useState(false);
@@ -46,7 +46,7 @@ export default function AccountDetail() {
         </div>
         <div className="page-actions">
           {can('admin') && (a.two_factor_enabled ? <span className="badge badge-good"><ShieldCheck size={13} /> 2FA on</span> : <span className="badge badge-bad"><ShieldAlert size={13} /> 2FA off</span>)}
-          {can('admin') && <button className="btn" onClick={() => setEditing(true)}><Pencil /> Edit</button>}
+          {has('products.manage') && <button className="btn" onClick={() => setEditing(true)}><Pencil /> Edit</button>}
         </div>
       </div>
 

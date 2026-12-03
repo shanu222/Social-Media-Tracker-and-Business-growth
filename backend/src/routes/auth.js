@@ -90,7 +90,7 @@ router.post(
     await audit({ user, ip: req.ip }, 'login.success', 'user', user.id);
     res.json({
       token: signToken(user),
-      user: { id: user.id, email: user.email, name: user.name, title: user.title, role: user.role, must_change_password: user.role === 'admin' && user.must_change_password,
+      user: { id: user.id, email: user.email, name: user.name, title: user.title, role: user.role, permissions: user.role === 'manager' ? user.permissions || [] : [], must_change_password: user.role === 'admin' && user.must_change_password,
         nda_required: user.role !== 'admin' && !(await one('SELECT 1 FROM nda_signatures WHERE user_id = $1 AND version = $2 AND superseded_at IS NULL', [user.id, NDA_VERSION])) },
     });
   })
@@ -100,8 +100,8 @@ router.get(
   '/me',
   requireAuth,
   ah(async (req, res) => {
-    const u = await one('SELECT id, email, name, title, role, must_change_password, email_notifications, notify_email, can_message_team FROM users WHERE id = $1', [req.user.id]);
-    res.json({ user: { ...u, must_change_password: u.role === 'admin' && u.must_change_password, nda_required: u.role !== 'admin' && !req.user.nda_signed } });
+    const u = await one('SELECT id, email, name, title, role, permissions, must_change_password, email_notifications, notify_email, can_message_team FROM users WHERE id = $1', [req.user.id]);
+    res.json({ user: { ...u, permissions: u.role === 'manager' ? u.permissions || [] : [], must_change_password: u.role === 'admin' && u.must_change_password, nda_required: u.role !== 'admin' && !req.user.nda_signed } });
   })
 );
 

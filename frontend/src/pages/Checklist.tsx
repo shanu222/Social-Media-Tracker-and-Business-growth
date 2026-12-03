@@ -17,7 +17,7 @@ const groupBy = (tasks: Task[]) => {
 };
 
 export default function Checklist() {
-  const { can } = useAuth();
+  const { can, has } = useAuth();
   const toast = useToast();
   const [params, setParams] = useSearchParams();
   const scope = params.get('scope') || 'company';
@@ -116,7 +116,7 @@ export default function Checklist() {
               <h2>{current?.name || 'Company-wide'}</h2>
               <span className="badge badge-info">{current?.typeLabel}</span>
             </div>
-            {can('admin') && (
+            {has('kpis.manage') && (
               <div className="row" style={{ gap: 8 }}>
                 {scope !== 'company' && <button className="btn btn-sm" onClick={() => setSuggest(true)}><ListPlus size={14} /> Suggested routine</button>}
                 <button className="btn btn-sm" onClick={() => setManaging(true)}><Settings2 size={14} /> Edit tasks</button>

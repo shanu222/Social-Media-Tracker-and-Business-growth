@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { canAny } from '../permissions.js';
 import { z } from 'zod';
 import { many, one } from '../db.js';
 import { requireRole } from '../auth.js';
@@ -81,7 +82,7 @@ router.post('/links', requireRole('manager'), ah(async (req, res) => {
 router.delete('/links/:linkId(\\d+)', requireRole('manager'), ah(async (req, res) => {
   const l = await one('SELECT * FROM links WHERE id = $1 AND product_id = $2', [Number(req.params.linkId), req.productId]);
   if (!l) return res.status(404).json({ error: 'Link not found.' });
-  if (req.user.role !== 'admin' && l.created_by !== req.user.id) return res.status(403).json({ error: 'You can only remove links you added.' });
+  if (!canAny(req.user, ['products.manage', 'tasks.manage']) && l.created_by !== req.user.id) return res.status(403).json({ error: 'You can only remove links you added.' });
   await one('DELETE FROM links WHERE id = $1 RETURNING id', [l.id]);
   await audit(req, 'link.deleted', 'link', l.id, { title: l.title }, req.productId);
   res.json({ ok: true });

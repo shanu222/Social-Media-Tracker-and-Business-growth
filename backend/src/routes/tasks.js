@@ -2,9 +2,10 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { many, one, query, tx } from '../db.js';
 import { requireRole } from '../auth.js';
+import { requirePerm, can } from '../permissions.js';
 import { audit } from '../audit.js';
-import { requireProductAccess, productIdsFor } from '../access.js';
-import { notify, productAudience, adminIds } from '../notify.js';
+import { requireProductAccess, productIdsFor, seesAllProducts } from '../access.js';
+import { notify, productAudience, managerIds } from '../notify.js';
 import { emailUser, emailUserResult, taskEmail } from '../mailer.js';
 import { ah, parse, zDate, today, addDays } from '../util.js';
 import { PLATFORMS } from './accounts.js';
@@ -73,7 +74,7 @@ async function validateAssignee(userId, productId, client = { query: (q, p) => q
     throw e;
   }
   // Assigning someone gives them access to that product
-  if (u.role !== 'admin') {
+  if (!seesAllProducts(u)) {
     await client.query('INSERT INTO product_members (product_id, user_id) VALUES ($1,$2) ON CONFLICT DO NOTHING', [productId, userId]);
   }
 }
@@ -107,7 +108,7 @@ async function announce(t, actorId, { kind, title, intro, heading, extra }) {
 /** Tell admins about progress/completion/clarification. Email only when `email` is true. */
 async function tellAdmins(t, actor, { kind, title, intro, heading, email, extra }) {
   const product = await one('SELECT name FROM products WHERE id = $1', [t.product_id]);
-  const admins = (await adminIds()).filter((id) => id !== actor.id);
+  const admins = (await managerIds('tasks.manage')).filter((id) => id !== actor.id);
   await notify(admins, { kind, title, body: t.title, link: taskLink(t), productId: t.product_id }, actor.id);
   if (email) {
     for (const id of admins) {
@@ -117,7 +118,7 @@ async function tellAdmins(t, actor, { kind, title, intro, heading, email, extra 
 }
 
 function canWorkOn(user, t) {
-  if (user.role === 'admin') return true;
+  if (can(user, 'tasks.manage')) return true;
   if (user.role !== 'manager') return false;
   return t.status !== 'draft' && (t.assigned_to === user.id || t.assigned_to === null);
 }
@@ -129,14 +130,14 @@ productTasks.get('/', ah(async (req, res) => {
   const status = ['draft', 'todo', 'in_progress', 'done', 'cancelled'].includes(req.query.status) ? req.query.status : null;
   const params = [req.productId];
   let where = 't.product_id = $1';
-  if (req.user.role !== 'admin') where += " AND t.status <> 'draft'";
+  if (!can(req.user, 'tasks.manage')) where += " AND t.status <> 'draft'";
   if (status) { params.push(status); where += ` AND t.status = $${params.length}`; }
   res.json(await many(`${TASK_SELECT} WHERE ${where} ${ORDER} LIMIT 400`, params));
 }));
 
 productTasks.get('/:taskId(\\d+)', ah(async (req, res) => {
   const t = await one(`${TASK_SELECT} WHERE t.id = $1 AND t.product_id = $2`, [Number(req.params.taskId), req.productId]);
-  if (!t || (t.status === 'draft' && req.user.role !== 'admin')) return res.status(404).json({ error: 'Task not found.' });
+  if (!t || (t.status === 'draft' && !can(req.user, 'tasks.manage'))) return res.status(404).json({ error: 'Task not found.' });
   if (t.assigned_to === req.user.id && !t.seen_at) await query('UPDATE tasks SET seen_at = now() WHERE id = $1', [t.id]);
   const comments = await many(
     `SELECT c.*, u.name AS user_name, u.role AS user_role FROM task_comments c LEFT JOIN users u ON u.id = c.user_id
@@ -146,7 +147,7 @@ productTasks.get('/:taskId(\\d+)', ah(async (req, res) => {
   res.json({ ...t, comments });
 }));
 
-productTasks.post('/', requireRole('admin'), ah(async (req, res) => {
+productTasks.post('/', requirePerm('tasks.manage'), ah(async (req, res) => {
   const b = parse(taskSchema, req.body);
   if (b.start_date && b.due_date && b.start_date > b.due_date) return res.status(400).json({ error: 'The start date must be before the due date.' });
   const t = await tx(async (c) => {
@@ -172,7 +173,7 @@ productTasks.post('/', requireRole('admin'), ah(async (req, res) => {
   res.status(201).json(t);
 }));
 
-productTasks.put('/:taskId(\\d+)', requireRole('admin'), ah(async (req, res) => {
+productTasks.put('/:taskId(\\d+)', requirePerm('tasks.manage'), ah(async (req, res) => {
   const b = parse(taskSchema.omit({ send: true }), req.body);
   const prev = await one('SELECT * FROM tasks WHERE id = $1 AND product_id = $2', [Number(req.params.taskId), req.productId]);
   if (!prev) return res.status(404).json({ error: 'Task not found.' });
@@ -217,7 +218,7 @@ productTasks.put('/:taskId(\\d+)', requireRole('admin'), ah(async (req, res) => 
 }));
 
 /** Approve an AI draft (or any draft) and send it to the assignee. */
-productTasks.post('/:taskId(\\d+)/send', requireRole('admin'), ah(async (req, res) => {
+productTasks.post('/:taskId(\\d+)/send', requirePerm('tasks.manage'), ah(async (req, res) => {
   const t = await one(
     "UPDATE tasks SET status = 'todo', sent_at = now(), updated_at = now() WHERE id = $1 AND product_id = $2 AND status = 'draft' RETURNING *",
     [Number(req.params.taskId), req.productId]
@@ -229,7 +230,7 @@ productTasks.post('/:taskId(\\d+)/send', requireRole('admin'), ah(async (req, re
 }));
 
 /** Admin only: email the task to its assignee (or everyone on the product) again. */
-productTasks.post('/:taskId(\\d+)/remind', requireRole('admin'), ah(async (req, res) => {
+productTasks.post('/:taskId(\\d+)/remind', requirePerm('tasks.manage'), ah(async (req, res) => {
   const t = await one('SELECT * FROM tasks WHERE id = $1 AND product_id = $2', [Number(req.params.taskId), req.productId]);
   if (!t) return res.status(404).json({ error: 'Task not found.' });
   if (!['todo', 'in_progress'].includes(t.status)) return res.status(400).json({ error: 'Only open tasks can be sent again.' });
@@ -259,7 +260,7 @@ productTasks.patch('/:taskId(\\d+)/status', requireRole('manager'), ah(async (re
     status: z.enum(['todo', 'in_progress', 'done', 'cancelled']),
     completion_note: z.string().max(2000).nullish(),
   }), req.body);
-  if (b.status === 'cancelled' && req.user.role !== 'admin') return res.status(403).json({ error: 'Only the admin can cancel a task.' });
+  if (b.status === 'cancelled' && !can(req.user, 'tasks.manage')) return res.status(403).json({ error: 'Only the admin or a task manager can cancel a task.' });
   const prev = await loadForWork(req, res);
   if (!prev) return;
   if (prev.status === 'draft') return res.status(400).json({ error: 'Send the draft first.' });
@@ -324,7 +325,7 @@ productTasks.post('/:taskId(\\d+)/comments', requireRole('manager'), ah(async (r
   // Files must already be uploaded to this task (by this person, or by the admin)
   const files = b.file_ids.length ? await many(
     'SELECT id, name, mime, size FROM files WHERE id = ANY($1::int[]) AND task_id = $2 AND (uploaded_by = $3 OR $4)',
-    [b.file_ids, t.id, req.user.id, req.user.role === 'admin']
+    [b.file_ids, t.id, req.user.id, can(req.user, 'tasks.manage')]
   ) : [];
   if (files.length !== new Set(b.file_ids).size) return res.status(400).json({ error: 'One of the attached files was not found. Upload it again.' });
   const attachments = [
@@ -344,7 +345,7 @@ productTasks.post('/:taskId(\\d+)/comments', requireRole('manager'), ah(async (r
     ? `Attached: ${attachments.map((a) => (a.type === 'file' ? a.name : a.url)).join(', ')}`
     : '';
   const extra = [b.body, attachedText].filter(Boolean).join('\n\n');
-  if (req.user.role === 'admin') {
+  if (can(req.user, 'tasks.manage') && t.assigned_to !== req.user.id) {
     await announce(t, req.user.id, { kind: 'comment', title: `${req.user.name} commented`, heading: 'New comment on your task', intro: `${req.user.name} wrote:`, extra });
   } else {
     await tellAdmins(t, req.user, {
@@ -366,14 +367,14 @@ productTasks.post('/:taskId(\\d+)/links', requireRole('manager'), ah(async (req,
   if (!t) return;
   await tx((c) => saveLinks(c, req.productId, t.id, [b], req.user.id));
   await systemNote(t.id, req.user.id, `${req.user.name} added a link: ${b.title || b.url}`);
-  if (req.user.role !== 'admin') {
+  if (!can(req.user, 'tasks.manage') || t.assigned_to === req.user.id) {
     await tellAdmins(t, req.user, { kind: 'comment', title: 'Link added to task', heading: 'A link was added', intro: `${req.user.name} added a link.`, extra: b.url, email: false });
   }
   await audit(req, 'link.added', 'link', t.id, { title: t.title, url: b.url }, req.productId);
   res.status(201).json({ ok: true });
 }));
 
-productTasks.delete('/:taskId(\\d+)', requireRole('admin'), ah(async (req, res) => {
+productTasks.delete('/:taskId(\\d+)', requirePerm('tasks.manage'), ah(async (req, res) => {
   const t = await one('DELETE FROM tasks WHERE id = $1 AND product_id = $2 RETURNING title', [Number(req.params.taskId), req.productId]);
   if (!t) return res.status(404).json({ error: 'Task not found.' });
   await audit(req, 'task.deleted', 'task', req.params.taskId, { title: t.title }, req.productId);
@@ -398,7 +399,7 @@ globalTasks.get('/mine', ah(async (req, res) => {
 }));
 
 /** Admin control centre: every task, filters, and progress per person. */
-globalTasks.get('/all', requireRole('admin'), ah(async (req, res) => {
+globalTasks.get('/all', requirePerm('tasks.manage'), ah(async (req, res) => {
   const where = ['p.archived = FALSE'];
   const params = [];
   const add = (sql, v) => { params.push(v); where.push(sql.replace('?', `$${params.length}`)); };
@@ -477,7 +478,7 @@ export async function sendDueReminders() {
       await notify(to, { kind: 'reminder', title, body: t.title, link: taskLink(t), productId: t.product_id });
       for (const uid of to) bg(emailUser(uid, { subject: `${title} — ${t.title}`, kind: 'reminder', ...taskEmail({ heading, intro, task: t, productName: t.product_name, link: taskLink(t) }) }));
       if (alsoAdmins) {
-        const admins = (await adminIds()).filter((a) => !to.includes(a));
+        const admins = (await managerIds('tasks.manage')).filter((a) => !to.includes(a));
         await notify(admins, { kind: 'reminder', title: `${title} (${t.product_name})`, body: t.title, link: taskLink(t), productId: t.product_id });
       }
     };
@@ -518,7 +519,7 @@ async function adminDigest() {
     <h2 style="margin:0 0 4px;color:#172133">Today's task summary</h2><p style="margin:0;color:#5e6a7c;font-size:14px">${t0}</p>
     ${section('Overdue', overdue, '#b8322a')}${section('Due in the next 2 days', soon, '#a86a12')}${section('Completed in the last 24 hours', doneY, '#0b7a62')}
     <p style="margin-top:20px"><a href="${appUrl()}/tasks" style="background:#0b7a62;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600">Open task dashboard</a></p></div></body></html>`;
-  const admins = await many("SELECT id FROM users WHERE role = 'admin' AND active = TRUE AND email_notifications = TRUE");
+  const admins = await many("SELECT id FROM users WHERE active = TRUE AND deleted_at IS NULL AND email_notifications = TRUE AND (role = 'admin' OR (role = 'manager' AND 'tasks.manage' = ANY(permissions)))");
   for (const a of admins) {
     const r = await query('INSERT INTO job_runs (key, run_on) VALUES ($1,$2) ON CONFLICT DO NOTHING RETURNING key', [`digest:${a.id}`, t0]);
     if (!r.rowCount) continue;

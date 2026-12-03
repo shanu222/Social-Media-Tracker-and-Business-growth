@@ -12,7 +12,7 @@ interface Item {
 const ICON: Record<string, typeof FileText> = { video: Film, reel: Clapperboard, image: ImageIcon, document: FileText, drive: FolderOpen };
 
 export default function Library({ productId }: { productId: number }) {
-  const { can, user } = useAuth();
+  const { can, user, has } = useAuth();
   const toast = useToast();
   const [, setParams] = useSearchParams();
   const [type, setType] = useState('');
@@ -91,7 +91,7 @@ export default function Library({ productId }: { productId: number }) {
                       {it.source === 'link'
                         ? <a className="btn btn-ghost btn-icon" href={it.url!} target="_blank" rel="noreferrer noopener" aria-label="Open link"><ExternalLink size={16} /></a>
                         : <button className="btn btn-ghost btn-icon" onClick={() => openFile(it.id).catch((e) => toast(e.message, true))} aria-label="Download"><Download size={16} /></button>}
-                      {(can('admin') || it.created_by === user?.id) && <button className="btn btn-ghost btn-icon btn-danger" onClick={() => remove(it)} aria-label="Remove"><Trash2 size={15} /></button>}
+                      {(has(['products.manage', 'tasks.manage']) || it.created_by === user?.id) && <button className="btn btn-ghost btn-icon btn-danger" onClick={() => remove(it)} aria-label="Remove"><Trash2 size={15} /></button>}
                     </td>
                   </tr>
                 );

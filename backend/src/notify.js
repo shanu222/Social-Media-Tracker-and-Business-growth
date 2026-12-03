@@ -24,6 +24,11 @@ export async function productAudience(productId) {
   return rows.map((r) => r.id);
 }
 
+/** The super admin plus members granted `perm` (e.g. task managers get task updates). */
+export async function managerIds(perm) {
+  return (await many("SELECT id FROM users WHERE active = TRUE AND deleted_at IS NULL AND (role = 'admin' OR (role = 'manager' AND $1 = ANY(permissions)))", [perm])).map((r) => r.id);
+}
+
 export async function adminIds() {
   return (await many("SELECT id FROM users WHERE active = TRUE AND role = 'admin'")).map((r) => r.id);
 }

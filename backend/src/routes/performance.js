@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { can } from '../permissions.js';
 import { z } from 'zod';
 import { one } from '../db.js';
 import { audit } from '../audit.js';
@@ -27,7 +28,7 @@ async function build(req) {
   if (from > to) { const e = new Error('The start date must be before the end date.'); e.status = 400; throw e; }
   if ((new Date(to) - new Date(from)) / 86400000 > 731) { const e = new Error('Choose a period of two years or less.'); e.status = 400; throw e; }
   let userId = f.user_id;
-  if (req.user.role !== 'admin') userId = req.user.id;
+  if (!can(req.user, 'performance.view')) userId = req.user.id;
   if (userId) {
     const r = await personReport(userId, from, to, f.product_id ?? null);
     if (!r) { const e = new Error('Person not found.'); e.status = 404; throw e; }
@@ -67,7 +68,7 @@ function parseSummary(text) {
 }
 
 router.post('/summary', ah(async (req, res) => {
-  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Not allowed.' });
+  if (!can(req.user, 'performance.view')) return res.status(403).json({ error: 'Not allowed.' });
   req.query = { ...req.query, ...req.body };
   const r = await build(req);
   const data = compactForAi(r);

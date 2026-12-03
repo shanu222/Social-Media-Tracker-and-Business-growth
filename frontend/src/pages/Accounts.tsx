@@ -10,7 +10,7 @@ const AUTO_SYNC = ['youtube', 'telegram', 'discord'];
 interface SyncSupport { support: Record<string, { needs: string; token: boolean }>; youtubeKey: boolean; telegramToken: boolean }
 
 export default function Accounts() {
-  const { can } = useAuth();
+  const { can, has } = useAuth();
   const [showArchived, setShowArchived] = useState(false);
   const { data, error, loading, reload } = useData<Account[]>(`/accounts?archived=${showArchived}`);
   const [editing, setEditing] = useState<Account | 'new' | null>(null);
@@ -28,8 +28,8 @@ export default function Accounts() {
         </div>
         <div className="page-actions">
           <label className="check"><input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} /> Show archived</label>
-          {can('admin') && <button className="btn" onClick={() => setImporting(true)}><Upload /> Import CSV</button>}
-          {can('admin') && <button className="btn btn-primary" onClick={() => setEditing('new')}><Plus /> Add account</button>}
+          {has('products.manage') && <button className="btn" onClick={() => setImporting(true)}><Upload /> Import CSV</button>}
+          {has('products.manage') && <button className="btn btn-primary" onClick={() => setEditing('new')}><Plus /> Add account</button>}
         </div>
       </div>
 
@@ -37,7 +37,7 @@ export default function Accounts() {
         <div className="panel empty">
           <h3>No accounts registered</h3>
           <p>Add each Instagram, YouTube or other page with today's posts, followers and following as the baseline.</p>
-          {can('admin') && <button className="btn btn-primary" onClick={() => setEditing('new')}><Plus /> Add account</button>}
+          {has('products.manage') && <button className="btn btn-primary" onClick={() => setEditing('new')}><Plus /> Add account</button>}
         </div>
       ) : (
         <div className="panel">
@@ -67,7 +67,7 @@ export default function Accounts() {
                       <td className="muted">{a.youtube_status || '—'}</td>
                       <td className="r" style={{ whiteSpace: 'nowrap' }}>
                         {a.profile_url && <a className="btn btn-ghost btn-icon" href={a.profile_url} target="_blank" rel="noreferrer noopener" aria-label={`Open ${a.brand}`}><ExternalLink size={16} /></a>}
-                        {can('admin') && <button className="btn btn-ghost btn-icon" onClick={() => setEditing(a)} aria-label={`Edit ${a.brand}`}><Pencil size={16} /></button>}
+                        {has('products.manage') && <button className="btn btn-ghost btn-icon" onClick={() => setEditing(a)} aria-label={`Edit ${a.brand}`}><Pencil size={16} /></button>}
                       </td>
                     </tr>
                   );

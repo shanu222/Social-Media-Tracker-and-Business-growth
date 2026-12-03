@@ -68,10 +68,10 @@ function Delta({ v, suffix = '', invert = false }: { v: number | null | undefine
 const diff = (a: number | null, b: number | null) => (a === null || b === null ? null : a - b);
 
 export default function Performance() {
-  const { user, can } = useAuth();
+  const { user, can, has } = useAuth();
   const toast = useToast();
   const [params, setParams] = useSearchParams();
-  const isAdmin = can('admin');
+  const isAdmin = has('performance.view');
   const person = isAdmin ? params.get('user') || '' : String(user?.id || '');
   const product = params.get('product') || '';
   const period = params.get('period') || 'month';
@@ -80,8 +80,8 @@ export default function Performance() {
 
   const q = new URLSearchParams({ from, to, ...(person ? { user_id: person } : {}), ...(product ? { product_id: product } : {}) }).toString();
   const { data, error, loading, reload } = useData<R>(`/performance?${q}`);
-  const users = useData<{ id: number; name: string; role: Role; active: boolean; title: string | null }[]>(isAdmin ? '/users' : null);
-  const removed = useData<{ id: number; name: string }[]>(isAdmin ? '/users?removed=true' : null);
+  const users = useData<{ id: number; name: string; role: Role; active: boolean; title: string | null }[]>(isAdmin ? '/users/directory' : null);
+  const removed = useData<{ id: number; name: string }[]>(isAdmin ? '/users/directory?removed=true' : null);
   const products = useData<{ id: number; name: string }[]>('/products');
   const [ai, setAi] = useState<Ai | null>(null);
   const [aiBusy, setAiBusy] = useState(false);

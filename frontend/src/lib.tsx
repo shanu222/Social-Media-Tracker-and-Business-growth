@@ -4,8 +4,10 @@ import { api, setToken, setUnauthorizedHandler, setNdaRequiredHandler, hasToken 
 
 /* ---------------- Types ---------------- */
 export type Role = 'admin' | 'manager' | 'viewer';
-export interface User { id: number; email: string; name: string; title?: string | null; role: Role; must_change_password?: boolean; can_message_team?: boolean; nda_required?: boolean }
-export const ROLE_LABEL: Record<Role, string> = { admin: 'Admin', manager: 'Social media manager', viewer: 'Viewer' };
+/** Extra access the super admin can give a member (see backend/src/permissions.js). */
+export type Perm = 'team.manage' | 'tasks.manage' | 'products.manage' | 'kpis.manage' | 'performance.view' | 'announcements.manage' | 'activity.view' | 'reports.manage';
+export interface User { id: number; email: string; name: string; title?: string | null; role: Role; permissions?: Perm[]; must_change_password?: boolean; can_message_team?: boolean; nda_required?: boolean }
+export const ROLE_LABEL: Record<Role, string> = { admin: 'Super admin', manager: 'Member', viewer: 'Viewer (read-only)' };
 
 export const PLATFORMS: { id: string; label: string; color: string }[] = [
   { id: 'instagram', label: 'Instagram', color: '#c13584' },
@@ -94,6 +96,9 @@ interface AuthState {
   login: (email: string, password: string) => Promise<void>;
   logout: () => void;
   can: (role: Role) => boolean;
+  /** Super admin, or a member granted this permission (any of several when given a list). */
+  has: (perm: Perm | Perm[]) => boolean;
+  isSuper: boolean;
 }
 const AuthCtx = createContext<AuthState>(null!);
 export const useAuth = () => useContext(AuthCtx);
@@ -128,7 +133,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
   const can = useCallback((role: Role) => !!user && RANK[user.role] >= RANK[role], [user]);
 
-  return <AuthCtx.Provider value={{ user, ready, setUser, login, logout, can }}>{children}</AuthCtx.Provider>;
+  const has = useCallback((perm: Perm | Perm[]) => {
+    if (!user) return false;
+    if (user.role === 'admin') return true;
+    if (user.role !== 'manager') return false;
+    return (Array.isArray(perm) ? perm : [perm]).some((p) => user.permissions?.includes(p));
+  }, [user]);
+  const isSuper = user?.role === 'admin';
+
+  return <AuthCtx.Provider value={{ user, ready, setUser, login, logout, can, has, isSuper }}>{children}</AuthCtx.Provider>;
 }
 
 /* ---------------- Toasts ---------------- */

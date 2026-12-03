@@ -7,7 +7,7 @@ import { useAuth, useData, useToast, Loading, ErrorBox, fmt, signed, tone, today
 interface Row { id: number; title: string; kind: string; start_date: string; end_date: string; in_cloud: boolean; created_at: string; created_by_name: string | null; followers: number | null; net_change: number | null }
 
 export default function Reports() {
-  const { can } = useAuth();
+  const { can, has } = useAuth();
   const toast = useToast();
   const nav = useNavigate();
   const { data, error, loading, reload } = useData<Row[]>('/reports');
@@ -93,7 +93,7 @@ export default function Reports() {
                     <td className="muted" style={{ whiteSpace: 'nowrap' }}>{new Date(r.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}{r.created_by_name && ` by ${r.created_by_name}`}</td>
                     <td className="r" style={{ whiteSpace: 'nowrap' }}>
                       <button className="btn btn-ghost btn-icon" onClick={() => download(`/reports/${r.id}/pdf`, `${r.title}.pdf`).catch((e) => toast(e.message, true))} aria-label="Download PDF"><Download size={16} /></button>
-                      {can('admin') && <button className="btn btn-ghost btn-icon btn-danger" onClick={() => remove(r)} aria-label="Delete report"><Trash2 size={16} /></button>}
+                      {has('reports.manage') && <button className="btn btn-ghost btn-icon btn-danger" onClick={() => remove(r)} aria-label="Delete report"><Trash2 size={16} /></button>}
                     </td>
                   </tr>
                 ))}

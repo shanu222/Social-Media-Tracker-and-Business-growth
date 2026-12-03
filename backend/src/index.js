@@ -1,4 +1,5 @@
 import express from 'express';
+import { setupSuperAdmin } from './permissions.js';
 import helmet from 'helmet';
 import cors from 'cors';
 import compression from 'compression';
@@ -216,6 +217,7 @@ async function start() {
   await ensureAllJoiningLetters().then((n) => n && console.log(`[setup] Joining letters created for ${n} team member(s) who signed the NDA`)).catch((e) => console.error('[setup] joining letters failed', e.message));
   await bootstrapAdmin();
   await bootstrapManager();
+  await setupSuperAdmin().catch((e) => console.error('[roles] super admin setup failed', e.message));
   await bootstrapNotifyEmails();
   await importEnvKeys().catch((e) => console.error('[ai] env import failed', e.message));
   const tz = { timezone: config.timezone };

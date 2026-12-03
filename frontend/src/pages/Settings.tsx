@@ -5,16 +5,16 @@ import { BRAND } from '../brand';
 import { NdaLetter, type SignedNda } from './NdaLetter';
 import { download } from '../api';
 import { api, setToken } from '../api';
-import { useAuth, useData, useToast, Modal, Loading, bytes, ROLE_LABEL, type Role } from '../lib';
+import { useAuth, useData, useToast, Modal, Loading, bytes, ROLE_LABEL, type Role, type Perm } from '../lib';
 
-interface U { id: number; email: string; notify_email: string | null; email_notifications?: boolean; name: string; title?: string | null; can_message_team?: boolean; role: Role; active: boolean; last_login_at: string | null; must_change_password?: boolean; locked_until?: string | null; failed_logins?: number }
+interface U { id: number; email: string; notify_email: string | null; email_notifications?: boolean; name: string; title?: string | null; can_message_team?: boolean; role: Role; permissions?: Perm[]; active: boolean; last_login_at: string | null; must_change_password?: boolean; locked_until?: string | null; failed_logins?: number }
 interface Audit { id: number; action: string; entity: string | null; entity_id: string | null; ip: string | null; created_at: string; user_name: string | null }
 interface Status { storageEnabled: boolean; timezone: string; backupSchedule: string; lastBackup: { created_at: string; size: number } | null }
 
 const when = (d: string | null) => (d ? new Date(d).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Never');
 
 export default function Settings() {
-  const { user, can, logout } = useAuth();
+  const { user, can, has, logout } = useAuth();
   const toast = useToast();
   const [pw, setPw] = useState({ currentPassword: '', newPassword: '', confirm: '' });
 
@@ -70,7 +70,7 @@ export default function Settings() {
       </div>
       <EmailPrefs />
       {can('admin') && <EmailAndAi />}
-      {can('admin') && <UsersPanel />}
+      {has('team.manage') && <UsersPanel />}
       {can('admin') && <NdaRecords />}
       {can('admin') && <AuditPanel />}
     </>
@@ -315,16 +315,19 @@ function BackupBox() {
   );
 }
 
-interface PersonForm { id?: number; name: string; title: string; can_message_team: boolean; email_notifications: boolean; email: string; notify_email: string; role: Role; password: string; active?: boolean }
+interface PersonForm { id?: number; name: string; title: string; can_message_team: boolean; email_notifications: boolean; email: string; notify_email: string; role: Role; permissions: Perm[]; password: string; active?: boolean }
+interface PermInfo { permissions: { key: Perm; label: string; desc: string }[]; superAdminOnly: string[] }
 
 function UsersPanel() {
   const toast = useToast();
-  const { user } = useAuth();
+  const { user, isSuper } = useAuth();
   const { data, reload } = useData<U[]>('/users');
   const [editing, setEditing] = useState<PersonForm | null>(null);
   const [busy, setBusy] = useState(false);
   const removedList = useData<(U & { deleted_at: string })[]>('/users?removed=true');
-  const ndas = useData<{ user_id: number; id: number | null; signed_at: string | null; cnic_masked: string | null; resign: { at: string; reason: string | null } | null }[]>('/nda/signatures');
+  const ndas = useData<{ user_id: number; id: number | null; signed_at: string | null; cnic_masked: string | null; resign: { at: string; reason: string | null } | null }[]>(isSuper ? '/nda/signatures' : null);
+  const permInfo = useData<PermInfo>('/users/permissions');
+  const permLabel = (k: Perm) => permInfo.data?.permissions.find((p) => p.key === k)?.label || k;
   const [viewNda, setViewNda] = useState<{ id: number; name: string } | null>(null);
   const [removing, setRemoving] = useState<U | null>(null);
   const [showRemoved, setShowRemoved] = useState(false);
@@ -336,14 +339,21 @@ function UsersPanel() {
     try {
       if (editing.id) {
         const cur = data!.find((u) => u.id === editing.id)!;
-        const body: Record<string, unknown> = { name: editing.name, notify_email: editing.notify_email.trim(), title: editing.title.trim(), can_message_team: editing.can_message_team, email_notifications: editing.email_notifications };
-        if (editing.email.trim().toLowerCase() !== cur.email) body.email = editing.email.trim();
-        if (editing.id !== user?.id && editing.role !== cur.role) body.role = editing.role;
-        if (editing.password) body.password = editing.password;
+        const body: Record<string, unknown> = { name: editing.name, title: editing.title.trim(), can_message_team: editing.can_message_team, email_notifications: editing.email_notifications };
+        if (isSuper) {
+          body.notify_email = editing.notify_email.trim();
+          if (editing.email.trim().toLowerCase() !== cur.email) body.email = editing.email.trim();
+          if (cur.role !== 'admin') {
+            if (editing.role !== cur.role) body.role = editing.role;
+            body.permissions = editing.role === 'manager' ? editing.permissions : [];
+          }
+          if (editing.password) body.password = editing.password;
+        }
         await api.patch(`/users/${editing.id}`, body);
         toast(`${editing.name} updated`);
       } else {
-        await api.post('/users', { name: editing.name, title: editing.title.trim(), can_message_team: editing.can_message_team, email: editing.email.trim(), notify_email: editing.notify_email.trim(), role: editing.role, password: editing.password });
+        await api.post('/users', { name: editing.name, title: editing.title.trim(), can_message_team: editing.can_message_team, email: editing.email.trim(), password: editing.password,
+          ...(isSuper ? { notify_email: editing.notify_email.trim(), role: editing.role, permissions: editing.role === 'manager' ? editing.permissions : [] } : { role: 'manager' }) });
         toast(`${editing.name} added. Share the login email and temporary password with them privately.`);
       }
       setEditing(null);
@@ -375,30 +385,40 @@ function UsersPanel() {
     return Array.from(r, (n) => a[n % a.length]).join('') + '7';
   };
   const isNew = editing && !editing.id;
+  const editingSuper = !!editing?.id && data?.find((u) => u.id === editing.id)?.role === 'admin';
+  const togglePerm = (k: Perm) => editing && setEditing({ ...editing, permissions: editing.permissions.includes(k) ? editing.permissions.filter((x) => x !== k) : [...editing.permissions, k] });
+  const blank: PersonForm = { name: '', title: '', can_message_team: false, email_notifications: true, email: '', notify_email: '', role: 'manager', permissions: [], password: '' };
 
   return (
     <div className="panel" style={{ marginBottom: 16 }}>
       <div className="panel-head">
-        <div><h2>Team</h2><p>Each person signs in with their login email. Notifications go to their notification email (or the login email if none is set).</p></div>
-        <button className="btn btn-primary" onClick={() => setEditing({ name: '', title: '', can_message_team: false, email_notifications: true, email: '', notify_email: '', role: 'manager', password: tempPassword() })}><Plus /> Add person</button>
+        <div><h2>Team</h2><p>{isSuper
+          ? 'Everyone is a member. Open Edit to give someone extra access, such as assigning tasks or managing products. Certificates, letters, NDAs and system settings always stay with you.'
+          : 'Add members and update their details. Access and passwords are managed by the super admin.'}</p></div>
+        <button className="btn btn-primary" onClick={() => setEditing({ ...blank, password: tempPassword() })}><Plus /> Add person</button>
       </div>
       <div className="table-wrap" style={{ padding: 8 }}>
         <table className="t">
-          <thead><tr><th>Name</th><th>Job title</th><th>Login email</th><th>Notifications to</th><th>Role</th><th>Last sign-in</th><th>NDA</th><th>Status</th><th /></tr></thead>
+          <thead><tr><th>Name</th><th>Job title</th><th>Login email</th>{isSuper && <th>Notifications to</th>}<th>Access</th><th>Last sign-in</th>{isSuper && <th>NDA</th>}<th>Status</th><th /></tr></thead>
           <tbody>{data?.map((u) => (
             <tr key={u.id}>
               <td><b>{u.name}</b>{u.id === user?.id && <span className="faint"> (you)</span>}</td>
               <td>{u.title || <span className="faint">—</span>}</td>
               <td className="muted">{u.email}</td>
-              <td>{u.notify_email || <span className="faint">{u.email}</span>}{u.email_notifications === false && <div><span className="badge badge-warn">Emails off</span></div>}</td>
-              <td>{ROLE_LABEL[u.role]}</td>
+              {isSuper && <td>{u.notify_email || <span className="faint">{u.email}</span>}{u.email_notifications === false && <div><span className="badge badge-warn">Emails off</span></div>}</td>}
+              <td>
+                {u.role === 'admin' ? <span className="badge badge-good"><ShieldCheck size={13} /> Super admin</span> : ROLE_LABEL[u.role]}
+                {u.role === 'manager' && (u.permissions?.length ?? 0) > 0 && (
+                  <div className="perm-chips">{u.permissions!.map((k) => <span key={k} className="badge">{permLabel(k)}</span>)}</div>
+                )}
+              </td>
               <td className="muted">{when(u.last_login_at)}</td>
-              <td>{u.role === 'admin' ? <span className="faint">Not needed</span> : (() => { const n = ndas.data?.find((x) => x.user_id === u.id); return n?.id ? <button className="btn btn-sm btn-ghost" onClick={() => setViewNda({ id: n.id!, name: u.name })} title={`CNIC ${n.cnic_masked}`}><ShieldCheck size={14} /> Signed {when(n.signed_at!).split(',')[0]}</button> : n?.resign ? <span className="badge badge-warn" title={n.resign.reason || ''}>Asked to sign again</span> : <span className="badge badge-warn">Pending</span>; })()}</td>
+              {isSuper && <td>{u.role === 'admin' ? <span className="faint">Not needed</span> : (() => { const n = ndas.data?.find((x) => x.user_id === u.id); return n?.id ? <button className="btn btn-sm btn-ghost" onClick={() => setViewNda({ id: n.id!, name: u.name })} title={`CNIC ${n.cnic_masked}`}><ShieldCheck size={14} /> Signed {when(n.signed_at!).split(',')[0]}</button> : n?.resign ? <span className="badge badge-warn" title={n.resign.reason || ''}>Asked to sign again</span> : <span className="badge badge-warn">Pending</span>; })()}</td>}
               <td>{u.locked_until ? <span className="row" style={{ gap: 6, flexWrap: 'nowrap' }}><span className="badge badge-bad" title={`Too many wrong passwords. Unlocks at ${when(u.locked_until)}`}>Locked</span><button className="btn btn-sm" onClick={() => unlock(u)}>Unlock</button></span> : !u.active ? <span className="badge">Disabled</span> : u.must_change_password && u.role === 'admin' ? <span className="badge badge-warn">Must set password</span> : <span className="badge badge-good">Active</span>}</td>
               <td className="r" style={{ whiteSpace: 'nowrap' }}>
-                <button className="btn btn-sm" onClick={() => setEditing({ id: u.id, name: u.name, title: u.title || '', can_message_team: Boolean(u.can_message_team), email_notifications: u.email_notifications !== false, email: u.email, notify_email: u.notify_email || '', role: u.role, password: '', active: u.active })}>Edit</button>
-                {u.id !== user?.id && <button className="btn btn-sm btn-ghost" onClick={() => toggleActive(u)}>{u.active ? 'Disable' : 'Enable'}</button>}
-                {u.id !== user?.id && <button className="btn btn-sm btn-ghost btn-danger" onClick={() => setRemoving(u)} aria-label={`Remove ${u.name}`}><Trash2 size={14} /> Remove</button>}
+                {(isSuper || u.role !== 'admin') && <button className="btn btn-sm" onClick={() => setEditing({ id: u.id, name: u.name, title: u.title || '', can_message_team: Boolean(u.can_message_team), email_notifications: u.email_notifications !== false, email: u.email, notify_email: u.notify_email || '', role: u.role, permissions: u.permissions || [], password: '', active: u.active })}>{isSuper && u.role === 'manager' ? 'Edit & access' : 'Edit'}</button>}
+                {u.id !== user?.id && u.role !== 'admin' && (isSuper || !u.permissions?.includes('team.manage')) && <button className="btn btn-sm btn-ghost" onClick={() => toggleActive(u)}>{u.active ? 'Disable' : 'Enable'}</button>}
+                {isSuper && u.role !== 'admin' && <button className="btn btn-sm btn-ghost btn-danger" onClick={() => setRemoving(u)} aria-label={`Remove ${u.name}`}><Trash2 size={14} /> Remove</button>}
               </td>
             </tr>
           ))}</tbody>
@@ -446,20 +466,40 @@ function UsersPanel() {
           <form id="person-form" className="form-grid" onSubmit={save}>
             <div className="field"><label htmlFor="pnm">Name</label><input id="pnm" className="input" required value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} placeholder="e.g. Maryam Batool" /></div>
             <div className="field"><label htmlFor="pti">Job title</label><input id="pti" className="input" maxLength={100} value={editing.title} onChange={(e) => setEditing({ ...editing, title: e.target.value })} placeholder="e.g. Marketing Manager" /><span className="hint">Shown on their profile and messages.</span></div>
-            <div className="field"><label htmlFor="prl">Access level</label>
-              <select id="prl" className="input" value={editing.role} disabled={editing.id === user?.id} onChange={(e) => setEditing({ ...editing, role: e.target.value as Role })}>
-                <option value="manager">{ROLE_LABEL.manager}</option><option value="viewer">{ROLE_LABEL.viewer}</option><option value="admin">{ROLE_LABEL.admin}</option>
-              </select>
+            <div className="field"><label htmlFor="prl">Role</label>
+              {editingSuper
+                ? <input id="prl" className="input" value={ROLE_LABEL.admin} disabled />
+                : <select id="prl" className="input" value={editing.role} disabled={!isSuper} onChange={(e) => setEditing({ ...editing, role: e.target.value as Role })}>
+                    <option value="manager">{ROLE_LABEL.manager}</option><option value="viewer">{ROLE_LABEL.viewer}</option>
+                  </select>}
+              {!isSuper && <span className="hint">Only the super admin changes roles and access.</span>}
             </div>
-            <div className="field"><label htmlFor="pem">Login email</label><input id="pem" type="email" className="input" required value={editing.email} onChange={(e) => setEditing({ ...editing, email: e.target.value })} /><span className="hint">Used to sign in.</span></div>
-            <div className="field"><label htmlFor="pne">Notification email</label><input id="pne" type="email" className="input" value={editing.notify_email} onChange={(e) => setEditing({ ...editing, notify_email: e.target.value })} placeholder="Same as login email" /><span className="hint">Tasks, reminders and replies are sent here.</span></div>
+            <div className="field"><label htmlFor="pem">Login email</label><input id="pem" type="email" className="input" required value={editing.email} disabled={!isSuper && !isNew} onChange={(e) => setEditing({ ...editing, email: e.target.value })} /><span className="hint">Used to sign in.</span></div>
+            {isSuper && <div className="field"><label htmlFor="pne">Notification email</label><input id="pne" type="email" className="input" value={editing.notify_email} onChange={(e) => setEditing({ ...editing, notify_email: e.target.value })} placeholder="Same as login email" /><span className="hint">Tasks, reminders and replies are sent here.</span></div>}
+            {isSuper && !editingSuper && editing.role === 'manager' && permInfo.data && (
+              <fieldset className="perm-box full">
+                <legend>Extra access</legend>
+                <p className="hint" style={{ margin: '0 0 8px' }}>Members always see their own tasks, products, messages and documents. Tick anything else they should be able to do.</p>
+                {permInfo.data.permissions.map((p) => (
+                  <label key={p.key} className="check perm-item">
+                    <input type="checkbox" checked={editing.permissions.includes(p.key)} onChange={() => togglePerm(p.key)} />
+                    <span><b>{p.label}</b><span className="hint">{p.desc}</span></span>
+                  </label>
+                ))}
+                <details className="perm-only">
+                  <summary>Always only you</summary>
+                  <ul>{permInfo.data.superAdminOnly.map((x) => <li key={x}>{x}</li>)}</ul>
+                </details>
+              </fieldset>
+            )}
+            {isSuper && editing.role === 'viewer' && <p className="hint full">Viewers can look but not change anything, so they can't be given extra access.</p>}
             {!isNew && (
               <label className="check full"><input type="checkbox" checked={editing.email_notifications} onChange={(e) => setEditing({ ...editing, email_notifications: e.target.checked })} /> Email notifications (tasks, comments, deadline reminders). Announcements, meetings and important messages are always emailed.</label>
             )}
             {editing.role !== 'admin' && (
-              <label className="check full"><input type="checkbox" checked={editing.can_message_team} onChange={(e) => setEditing({ ...editing, can_message_team: e.target.checked })} /> Can message other team members (admins can always be messaged)</label>
+              <label className="check full"><input type="checkbox" checked={editing.can_message_team} onChange={(e) => setEditing({ ...editing, can_message_team: e.target.checked })} /> Can message other team members (the super admin can always be messaged)</label>
             )}
-            <div className="field full">
+            {(isSuper || isNew) && <div className="field full">
               <label htmlFor="ppw">{isNew ? 'Temporary password' : 'Reset password (optional)'}</label>
               <div className="row" style={{ flexWrap: 'nowrap' }}>
                 <input id="ppw" className="input" required={!!isNew} minLength={editing.password ? 10 : undefined} value={editing.password} onChange={(e) => setEditing({ ...editing, password: e.target.value })} placeholder={isNew ? '' : 'Leave empty to keep the current password'} autoComplete="off" />
@@ -467,8 +507,8 @@ function UsersPanel() {
               </div>
               <span className="hint">{editing.role === 'admin'
                 ? (isNew ? 'Share it privately — they choose their own password at first sign-in.' : 'They choose a new one at next sign-in.')
-                : (isNew ? 'Share it privately. Only admins can change it later.' : 'The new password works immediately; their other sessions are signed out.')}</span>
-            </div>
+                : (isNew ? 'Share it privately. Only the super admin can change it later.' : 'The new password works immediately; their other sessions are signed out.')}</span>
+            </div>}
           </form>
         </Modal>
       )}

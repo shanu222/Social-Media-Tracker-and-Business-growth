@@ -1,15 +1,20 @@
 import { one, many } from './db.js';
+import { canAny } from './permissions.js';
 
-/** Admins see every product; other users only the products they are assigned to. */
+/** Members with these permissions work across every product. */
+const ALL_PRODUCTS = ['products.manage', 'tasks.manage', 'kpis.manage'];
+export const seesAllProducts = (user) => canAny(user, ALL_PRODUCTS);
+
+/** The super admin and members who manage products, tasks or KPIs see every product; other users only the products they are assigned to. */
 export async function canAccessProduct(user, productId) {
   if (!user) return false;
-  if (user.role === 'admin') return true;
+  if (seesAllProducts(user)) return true;
   const row = await one('SELECT 1 FROM product_members WHERE product_id = $1 AND user_id = $2', [productId, user.id]);
   return Boolean(row);
 }
 
 export async function productIdsFor(user) {
-  if (user.role === 'admin') {
+  if (seesAllProducts(user)) {
     return (await many('SELECT id FROM products')).map((r) => r.id);
   }
   return (await many('SELECT product_id FROM product_members WHERE user_id = $1', [user.id])).map((r) => r.product_id);

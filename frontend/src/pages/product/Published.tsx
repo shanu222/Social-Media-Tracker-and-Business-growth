@@ -8,7 +8,7 @@ interface Post { id: number; platform: string; url: string | null; note: string 
 interface Acc { id: number; brand: string; platform: string; username: string }
 
 export default function Published({ productId, accounts }: { productId: number; accounts: Acc[] }) {
-  const { can, user } = useAuth();
+  const { can, user, has } = useAuth();
   const toast = useToast();
   const { data, error, loading, reload } = useData<Post[]>(`/products/${productId}/posts`);
   const [adding, setAdding] = useState(false);
@@ -43,7 +43,7 @@ export default function Published({ productId, accounts }: { productId: number; 
                   <td className="muted">{p.created_by_name}</td>
                   <td className="r" style={{ whiteSpace: 'nowrap' }}>
                     {p.url && <a className="btn btn-sm" href={p.url} target="_blank" rel="noreferrer noopener"><ExternalLink size={14} /> Open</a>}
-                    {(can('admin') || p.created_by === user?.id) && <button className="btn btn-ghost btn-icon btn-danger" onClick={() => remove(p)} aria-label="Remove post"><Trash2 size={15} /></button>}
+                    {(has('products.manage') || p.created_by === user?.id) && <button className="btn btn-ghost btn-icon btn-danger" onClick={() => remove(p)} aria-label="Remove post"><Trash2 size={15} /></button>}
                   </td>
                 </tr>
               ))}</tbody>

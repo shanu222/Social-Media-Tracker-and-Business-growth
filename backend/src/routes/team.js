@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { many, one, query } from '../db.js';
 import { requireRole } from '../auth.js';
+import { requirePerm, can } from '../permissions.js';
 import { audit } from '../audit.js';
 import { notify } from '../notify.js';
 import { emailUser, emailUserResult, noticeEmail } from '../mailer.js';
@@ -23,9 +24,10 @@ const KIND_LABEL = { announcement: 'Announcement', meeting: 'Meeting', reminder:
 
 async function canMessage(me, otherId) {
   if (otherId === me.id) return false;
-  const other = await one('SELECT id, role, active FROM users WHERE id = $1', [otherId]);
+  const other = await one('SELECT id, role, active, permissions FROM users WHERE id = $1', [otherId]);
   if (!other || !other.active) return false;
-  if (me.role === 'admin' || other.role === 'admin') return true;
+  // The super admin and announcement managers can message anyone, and anyone can reply to them
+  if (can(me, 'announcements.manage') || can(other, 'announcements.manage')) return true;
   const mine = await one('SELECT can_message_team FROM users WHERE id = $1', [me.id]);
   return Boolean(mine?.can_message_team);
 }
@@ -33,7 +35,7 @@ async function canMessage(me, otherId) {
 /** People I can message, with unread counts and the last message. */
 router.get('/people', ah(async (req, res) => {
   const me = await one('SELECT can_message_team FROM users WHERE id = $1', [req.user.id]);
-  const all = req.user.role === 'admin' || me?.can_message_team;
+  const all = can(req.user, 'announcements.manage') || me?.can_message_team;
   const rows = await many(
     `SELECT u.id, u.name, u.title, u.role, u.deleted_at IS NOT NULL AS removed,
        (SELECT count(*)::int FROM direct_messages d WHERE d.sender_id = u.id AND d.recipient_id = $1 AND d.read_at IS NULL) AS unread,
@@ -44,7 +46,7 @@ router.get('/people', ah(async (req, res) => {
        WHERE (d.sender_id = u.id AND d.recipient_id = $1) OR (d.sender_id = $1 AND d.recipient_id = u.id)
        ORDER BY d.id DESC LIMIT 1) last ON TRUE
      WHERE u.id <> $1 AND (
-       (u.active = TRUE AND ($2 OR u.role = 'admin'))
+       (u.active = TRUE AND ($2 OR u.role = 'admin' OR (u.role = 'manager' AND 'announcements.manage' = ANY(u.permissions))))
        -- admins keep access to conversations with removed members
        OR ($3 AND u.deleted_at IS NOT NULL AND last.created_at IS NOT NULL))
      ORDER BY last.created_at DESC NULLS LAST, u.name`,
@@ -87,7 +89,7 @@ router.post('/dm/:userId(\\d+)', ah(async (req, res) => {
   const other = Number(req.params.userId);
   if (!(await canMessage(req.user, other))) return res.status(403).json({ error: 'Not allowed.' });
   const b = parse(z.object({ body: z.string().trim().min(1, 'Write a message first').max(6000), important: z.boolean().default(false) }), req.body);
-  const important = req.user.role === 'admin' && b.important;
+  const important = can(req.user, 'announcements.manage') && b.important;
   const m = await one(
     'INSERT INTO direct_messages (sender_id, recipient_id, body, important) VALUES ($1,$2,$3,$4) RETURNING *',
     [req.user.id, other, b.body, important]
@@ -162,7 +164,7 @@ export async function emailAnnouncement(a, userIds, { heading, intro }) {
 }
 
 router.get('/announcements', ah(async (req, res) => {
-  if (req.user.role === 'admin') {
+  if (can(req.user, 'announcements.manage')) {
     const rows = await many(
       `SELECT a.*, u.name AS created_by_name,
          count(r.user_id)::int AS recipients, count(r.read_at)::int AS read, count(r.acknowledged_at)::int AS acknowledged,
@@ -199,12 +201,12 @@ router.get('/upcoming', ah(async (req, res) => {
      FROM announcements a LEFT JOIN announcement_recipients r ON r.announcement_id = a.id
      WHERE a.cancelled = FALSE AND a.event_at IS NOT NULL AND a.event_at > now() - interval '1 hour' AND a.event_at < now() + interval '14 days'
        AND (r.user_id = $1 OR ($2 AND a.created_by = $1))
-     ORDER BY a.event_at LIMIT 10`, [req.user.id, req.user.role === 'admin']
+     ORDER BY a.event_at LIMIT 10`, [req.user.id, can(req.user, 'announcements.manage')]
   );
   res.json(rows);
 }));
 
-router.post('/announcements', requireRole('admin'), ah(async (req, res) => {
+router.post('/announcements', requirePerm('announcements.manage'), ah(async (req, res) => {
   const b = parse(annSchema, req.body);
   if (['meeting', 'deadline', 'reminder'].includes(b.kind) && !b.event_at) return res.status(400).json({ error: 'Choose the date and time.' });
   const ids = b.recipients === 'all'
@@ -222,7 +224,7 @@ router.post('/announcements', requireRole('admin'), ah(async (req, res) => {
   res.status(201).json({ ...a, recipients: ids.length });
 }));
 
-router.put('/announcements/:id(\\d+)', requireRole('admin'), ah(async (req, res) => {
+router.put('/announcements/:id(\\d+)', requirePerm('announcements.manage'), ah(async (req, res) => {
   const id = Number(req.params.id);
   const b = parse(annSchema.omit({ recipients: true }).extend({ cancelled: z.boolean().optional() }), req.body);
   const before = await one('SELECT * FROM announcements WHERE id = $1', [id]);
@@ -244,14 +246,14 @@ router.put('/announcements/:id(\\d+)', requireRole('admin'), ah(async (req, res)
   res.json(a);
 }));
 
-router.delete('/announcements/:id(\\d+)', requireRole('admin'), ah(async (req, res) => {
+router.delete('/announcements/:id(\\d+)', requirePerm('announcements.manage'), ah(async (req, res) => {
   await query('DELETE FROM announcements WHERE id = $1', [Number(req.params.id)]);
   await audit(req, 'announcement.deleted', 'announcement', req.params.id);
   res.json({ ok: true });
 }));
 
 /** Admin: send the email again to everyone, or only to people whose email did not go out */
-router.post('/announcements/:id(\\d+)/resend', requireRole('admin'), ah(async (req, res) => {
+router.post('/announcements/:id(\\d+)/resend', requirePerm('announcements.manage'), ah(async (req, res) => {
   const id = Number(req.params.id);
   const a = await one('SELECT * FROM announcements WHERE id = $1', [id]);
   if (!a) return res.status(404).json({ error: 'Not found.' });

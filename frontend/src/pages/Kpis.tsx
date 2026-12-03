@@ -14,7 +14,7 @@ interface PType { id: string; label: string; hint: string; metrics: { name: stri
 const unitText = (u: string | null, v: string) => (!u ? v : u === '%' ? `${v}%` : u === 'PKR' || u === 'USD' ? `${u} ${v}` : `${v} ${u}`);
 
 export default function Kpis() {
-  const { can } = useAuth();
+  const { can, has } = useAuth();
   const toast = useToast();
   const [params, setParams] = useSearchParams();
   const [month, setMonth] = useState(todayStr().slice(0, 7));
@@ -25,7 +25,7 @@ export default function Kpis() {
   const [saving, setSaving] = useState(false);
   const [managing, setManaging] = useState(false);
   const [setup, setSetup] = useState(false);
-  const editable = can('admin');
+  const editable = has('kpis.manage');
   const cur = todayStr().slice(0, 7);
   const current = scopes.data?.find((s) => String(s.id) === scope);
 

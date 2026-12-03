@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { many, one, query, tx } from '../db.js';
 import { requireRole } from '../auth.js';
+import { requirePerm } from '../permissions.js';
 import { audit } from '../audit.js';
 import { monthlyKpis } from '../services/analytics.js';
 import { ah, parse, zDate, zMonth, today } from '../util.js';
@@ -64,7 +65,7 @@ router.get('/scopes', ah(async (req, res) => {
 }));
 
 /** Admin: set a product's type and add its KPI set (all suggested metrics, or the chosen ones) */
-router.post('/setup', requireRole('admin'), ah(async (req, res) => {
+router.post('/setup', requirePerm('kpis.manage'), ah(async (req, res) => {
   const b = parse(z.object({ product_id: z.number().int().positive(), type: z.enum(Object.keys(PRODUCT_TYPES)), names: z.array(z.string()).max(30).optional() }), req.body);
   const n = await tx(async (c) => {
     await c.query('UPDATE products SET category = $2 WHERE id = $1', [b.product_id, b.type]);
@@ -74,7 +75,7 @@ router.post('/setup', requireRole('admin'), ah(async (req, res) => {
   res.json({ ok: true, count: n });
 }));
 
-router.post('/', requireRole('admin'), ah(async (req, res) => {
+router.post('/', requirePerm('kpis.manage'), ah(async (req, res) => {
   const b = parse(metricSchema, req.body);
   const scope = await scopeOf(req);
   const pid = scope === 'company' ? null : scope;
@@ -92,7 +93,7 @@ router.post('/', requireRole('admin'), ah(async (req, res) => {
   res.status(201).json(m);
 }));
 
-router.put('/:id(\\d+)', requireRole('admin'), ah(async (req, res) => {
+router.put('/:id(\\d+)', requirePerm('kpis.manage'), ah(async (req, res) => {
   const b = parse(metricSchema, req.body);
   const m = await one(
     'UPDATE metrics SET name=$2, category=$3, unit=$4, aggregation=$5, higher_is_better=$6 WHERE id=$1 RETURNING *',
@@ -102,7 +103,7 @@ router.put('/:id(\\d+)', requireRole('admin'), ah(async (req, res) => {
   res.json(m);
 }));
 
-router.delete('/:id(\\d+)', requireRole('admin'), ah(async (req, res) => {
+router.delete('/:id(\\d+)', requirePerm('kpis.manage'), ah(async (req, res) => {
   await query('UPDATE metrics SET active = FALSE WHERE id = $1', [Number(req.params.id)]);
   await audit(req, 'metric.removed', 'metric', req.params.id);
   res.json({ ok: true });
@@ -166,7 +167,7 @@ router.get('/month', ah(async (req, res) => {
   res.json({ month, scope, rows: await monthlyKpis(month, scope) });
 }));
 
-router.put('/targets', requireRole('admin'), ah(async (req, res) => {
+router.put('/targets', requirePerm('kpis.manage'), ah(async (req, res) => {
   const { month, targets } = parse(
     z.object({
       month: zMonth,

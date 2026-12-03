@@ -34,7 +34,7 @@ const until = (d: string) => {
 };
 
 export default function Messages() {
-  const { user, can } = useAuth();
+  const { user, can, has } = useAuth();
   const [params, setParams] = useSearchParams();
   const withId = Number(params.get('with')) || null;
   const tab = withId ? 'dm' : 'announcements';
@@ -57,7 +57,7 @@ export default function Messages() {
   return (
     <>
       <div className="page-head">
-        <div><h1>Messages</h1><p>{can('admin') ? 'Talk to your team, share announcements and schedule meetings.' : 'Messages, announcements and meetings.'}</p></div>
+        <div><h1>Messages</h1><p>{has('announcements.manage') ? 'Talk to your team, share announcements and schedule meetings.' : 'Messages, announcements and meetings.'}</p></div>
       </div>
       <div className={`msg-shell ${mobileOpen ? 'has-open' : ''}`}>
         <aside className="msg-list panel" aria-label="Conversations">
@@ -93,7 +93,7 @@ export default function Messages() {
 }
 
 function Thread({ peerId, onBack, onSent }: { peerId: number; onBack: () => void; onSent: () => void }) {
-  const { user, can } = useAuth();
+  const { user, can, has } = useAuth();
   const toast = useToast();
   const [peer, setPeer] = useState<{ id: number; name: string; title: string | null; role: Role; removed?: boolean } | null>(null);
   const [msgs, setMsgs] = useState<Dm[] | null>(null);
@@ -166,7 +166,7 @@ function Thread({ peerId, onBack, onSent }: { peerId: number; onBack: () => void
       <form className="chat-form" onSubmit={send}>
         <textarea className="input" rows={2} placeholder={`Message ${peer?.name.split(' ')[0] || ''}…`} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={onKey} aria-label="Message" />
         <div className="chat-actions">
-          {can('admin') && <label className="check small"><input type="checkbox" checked={important} onChange={(e) => setImportant(e.target.checked)} /> Important (email now)</label>}
+          {has('announcements.manage') && <label className="check small"><input type="checkbox" checked={important} onChange={(e) => setImportant(e.target.checked)} /> Important (email now)</label>}
           <button className="btn btn-primary" disabled={sending || !text.trim()}><Send size={15} /> Send</button>
         </div>
       </form>
@@ -176,7 +176,7 @@ function Thread({ peerId, onBack, onSent }: { peerId: number; onBack: () => void
 }
 
 function Announcements({ people, onBack, onRead }: { people: Person[]; onBack: () => void; onRead: () => void }) {
-  const { can } = useAuth();
+  const { can, has } = useAuth();
   const toast = useToast();
   const [params] = useSearchParams();
   const focus = Number(params.get('open')) || null;
@@ -221,7 +221,7 @@ function Announcements({ people, onBack, onRead }: { people: Person[]; onBack: (
             ))}
           </div>
         </div>
-        {can('admin') && <button className="btn btn-primary" onClick={() => setEditing('new')}><Plus /> New</button>}
+        {has('announcements.manage') && <button className="btn btn-primary" onClick={() => setEditing('new')}><Plus /> New</button>}
       </div>
 
       {upcoming.length > 0 && (
@@ -242,8 +242,8 @@ function Announcements({ people, onBack, onRead }: { people: Person[]; onBack: (
 
       {!items && <Loading />}
       {items && shown.length === 0 && (
-        <div className="panel empty"><h3>Nothing here yet</h3><p>{can('admin') ? 'Share an update or schedule a meeting with the team.' : 'Announcements and meetings from the admin appear here.'}</p>
-          {can('admin') && <button className="btn btn-primary" onClick={() => setEditing('new')}><Plus /> New announcement</button>}</div>
+        <div className="panel empty"><h3>Nothing here yet</h3><p>{has('announcements.manage') ? 'Share an update or schedule a meeting with the team.' : 'Announcements and meetings from the admin appear here.'}</p>
+          {has('announcements.manage') && <button className="btn btn-primary" onClick={() => setEditing('new')}><Plus /> New announcement</button>}</div>
       )}
       {shown.map((a) => {
         const K = KINDS[a.kind];
@@ -266,7 +266,7 @@ function Announcements({ people, onBack, onRead }: { people: Person[]; onBack: (
               )}
               {a.body && <p className="ann-text">{a.body}</p>}
               <div className="row ann-foot">
-                {can('admin') && a.recipients !== undefined ? (
+                {has('announcements.manage') && a.recipients !== undefined ? (
                   <>
                     <div className="ann-people">
                       <span className="faint small"><Users size={13} style={{ verticalAlign: -2 }} /> {a.recipients} {a.recipients === 1 ? 'person' : 'people'} · seen {a.read} · confirmed {a.acknowledged}</span>

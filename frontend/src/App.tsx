@@ -10,7 +10,7 @@ import { TimerChip, TimerProvider } from './timer';
 import Messages from './pages/Messages';
 import Performance from './pages/Performance';
 import { BRAND } from './brand';
-import { useAuth, Loading, ROLE_LABEL } from './lib';
+import { useAuth, Loading, ROLE_LABEL, type Perm } from './lib';
 import Notifications from './Notifications';
 import Login from './pages/Login';
 import Documents, { VerifyPage } from './pages/Documents';
@@ -34,7 +34,8 @@ import TasksDashboard from './pages/TasksDashboard';
 
 type Item = { to: string; label: string; icon: typeof Boxes; end?: boolean; badge?: number };
 
-function navFor(isAdmin: boolean, unread: number): { group: string; items: Item[] }[] {
+type Has = (p: Perm | Perm[]) => boolean;
+function navFor(isAdmin: boolean, has: Has, unread: number): { group: string; items: Item[] }[] {
   const work: Item[] = isAdmin
     ? [
         { to: '/', label: 'Overview', icon: LayoutDashboard, end: true },
@@ -47,9 +48,10 @@ function navFor(isAdmin: boolean, unread: number): { group: string; items: Item[
       ]
     : [
         { to: '/', label: 'My work', icon: Inbox, end: true },
-        { to: '/products', label: 'My products', icon: Boxes },
+        { to: '/products', label: has(['products.manage', 'tasks.manage', 'kpis.manage']) ? 'Products' : 'My products', icon: Boxes },
+        ...(has('tasks.manage') ? [{ to: '/tasks', label: 'Tasks', icon: ListTodo }] : []),
         { to: '/messages', label: 'Messages', icon: MessagesSquare, badge: unread },
-        { to: '/performance', label: 'My performance', icon: Gauge },
+        { to: '/performance', label: has('performance.view') ? 'Team performance' : 'My performance', icon: Gauge },
         { to: '/documents', label: 'My documents', icon: FileBadge },
         { to: '/overview', label: 'Growth overview', icon: LayoutDashboard },
       ];
@@ -85,7 +87,7 @@ function OrgCard() {
 }
 
 export default function App() {
-  const { user, ready, logout, can } = useAuth();
+  const { user, ready, logout, has, isSuper } = useAuth();
   const [open, setOpen] = useState(false);
   const loc = useLocation();
   useEffect(() => setOpen(false), [loc.pathname]);
@@ -105,7 +107,7 @@ export default function App() {
   if (!user) return <Login />;
   if (user.must_change_password && user.role === 'admin') return <FirstPassword />;
   if (user.nda_required) return <NdaGate />;
-  const isAdmin = can('admin');
+  const isAdmin = isSuper;
 
   return (
     <TimerProvider>
@@ -130,7 +132,7 @@ export default function App() {
           <span className="desktop-only"><Notifications dark /></span>
         </div>
         <nav className="nav">
-          {navFor(isAdmin, unread).map((g) => (
+          {navFor(isAdmin, has, unread).map((g) => (
             <div key={g.group} className="nav">
               <div className="nav-group">{g.group}</div>
               {g.items.map(({ to, label, icon: Icon, end, badge }) => (
@@ -157,7 +159,7 @@ export default function App() {
           <Route path="/overview" element={<Dashboard />} />
           <Route path="/my-work" element={<MyWork />} />
           <Route path="/queue" element={<Navigate to="/tasks" replace />} />
-          <Route path="/tasks" element={isAdmin ? <TasksDashboard /> : <Navigate to="/" replace />} />
+          <Route path="/tasks" element={has('tasks.manage') ? <TasksDashboard /> : <Navigate to="/" replace />} />
           <Route path="/products" element={<Products />} />
           <Route path="/products/:id" element={<ProductDetail />} />
           <Route path="/update" element={<DailyUpdate />} />

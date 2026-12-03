@@ -33,7 +33,7 @@ export default function ProductDetail() {
   const [params, setParams] = useSearchParams();
   const rawTab = params.get('tab') || '';
   const tab = (TABS.find(([k]) => k === (ALIASES[rawTab] || rawTab))?.[0] || 'overview') as Tab;
-  const { can } = useAuth();
+  const { can, has } = useAuth();
   const toast = useToast();
   const { data, error, loading, reload } = useData<Workspace>(`/products/${pid}`);
   const [editing, setEditing] = useState(false);
@@ -59,7 +59,7 @@ export default function ProductDetail() {
       <div className="prod-hero">
         <div className="img" style={{ ['--pcol' as string]: p.color || '#0a1a3d', backgroundImage: p.image_url ? `url("${p.image_url}")` : undefined }}>
           {!p.image_url && p.name.slice(0, 1).toUpperCase()}
-          {can('admin') && <button onClick={() => imgInput.current?.click()} aria-label="Change product image">Change image</button>}
+          {has('products.manage') && <button onClick={() => imgInput.current?.click()} aria-label="Change product image">Change image</button>}
           <input ref={imgInput} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(e) => e.target.files?.[0] && uploadImage(e.target.files[0])} />
         </div>
         <div style={{ flex: 1, minWidth: 220 }}>
@@ -71,7 +71,7 @@ export default function ProductDetail() {
             {p.website_url && <a href={p.website_url} target="_blank" rel="noreferrer noopener" className="badge badge-info" style={{ textDecoration: 'none' }}><ExternalLink size={12} /> Website</a>}
           </div>
         </div>
-        {can('admin') && <button className="btn" onClick={() => setEditing(true)}><Pencil /> Edit product</button>}
+        {has('products.manage') && <button className="btn" onClick={() => setEditing(true)}><Pencil /> Edit product</button>}
       </div>
 
       <div className="tabs" role="tablist">
@@ -96,7 +96,7 @@ export default function ProductDetail() {
           onSaved={() => { setEditing(false); reload(); }}
         />
       )}
-      {can('admin') && tab === 'overview' && (
+      {has('products.manage') && tab === 'overview' && (
         <div style={{ marginTop: 28, textAlign: 'right' }}>
           <button className="btn btn-sm btn-ghost btn-danger" onClick={async () => {
             if (!window.confirm(`Delete ${p.name} with all its tasks, posts and chat? Accounts and files are kept. This cannot be undone.`)) return;
@@ -109,11 +109,11 @@ export default function ProductDetail() {
 }
 
 function Overview({ ws, reload, go }: { ws: Workspace; reload: () => void; go: (t: Tab) => void }) {
-  const { can } = useAuth();
+  const { can, has } = useAuth();
   const toast = useToast();
   const [syncing, setSyncing] = useState<number | null>(null);
   const [params, setParams] = useSearchParams();
-  const [addingAccount, setAddingAccount] = useState(params.get('add') === 'account' && can('admin'));
+  const [addingAccount, setAddingAccount] = useState(params.get('add') === 'account' && has('products.manage'));
   const closeAdd = () => { setAddingAccount(false); if (params.get('add')) { params.delete('add'); setParams(params, { replace: true }); } };
   const totalFollowers = ws.accounts.reduce((s, a) => s + (a.followers ?? a.baseline_followers ?? 0), 0);
   const weekGain = ws.accounts.reduce((s, a) => s + (a.followers !== null && a.week_ago_followers !== null ? a.followers - a.week_ago_followers : 0), 0);
@@ -137,16 +137,16 @@ function Overview({ ws, reload, go }: { ws: Workspace; reload: () => void; go: (
       <div className="panel panel-pad">
         <div className="row" style={{ justifyContent: 'space-between', marginBottom: 12 }}>
           <h2>Social media accounts</h2>
-          {can('admin') && <button className="btn btn-sm" onClick={() => setAddingAccount(true)}><Plus size={14} /> Add account</button>}
+          {has('products.manage') && <button className="btn btn-sm" onClick={() => setAddingAccount(true)}><Plus size={14} /> Add account</button>}
         </div>
         {ws.accounts.length === 0 ? (
           <div className="notice" style={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
             <span style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}><AlertTriangle />
-              {can('admin')
+              {has('products.manage')
                 ? <span><b>No social accounts added yet.</b> Add this product's Instagram, YouTube, Facebook and other pages so its growth can be tracked.</span>
                 : <span><b>No social accounts added yet.</b> The admin will add this product's pages. Until then there are no numbers to log for it.</span>}
             </span>
-            {can('admin') && <button className="btn btn-primary btn-sm" onClick={() => setAddingAccount(true)}><Plus size={14} /> Add account</button>}
+            {has('products.manage') && <button className="btn btn-primary btn-sm" onClick={() => setAddingAccount(true)}><Plus size={14} /> Add account</button>}
           </div>
         ) : (
           <div className="acc-grid">

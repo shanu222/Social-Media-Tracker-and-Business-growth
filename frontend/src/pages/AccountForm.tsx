@@ -53,7 +53,7 @@ export default function AccountForm({ account, onClose, onSaved, onDeleted, defa
   account: Account | null; onClose: () => void; onSaved: () => void; onDeleted?: () => void; defaultProductId?: number;
 }) {
   const toast = useToast();
-  const { can } = useAuth();
+  const { can, has } = useAuth();
   const products = useData<{ id: number; name: string }[]>('/products');
   const sync = useData<{ youtubeKey: boolean; telegramToken: boolean }>('/accounts/sync-support');
   const [link, setLink] = useState(account?.profile_url || '');
@@ -153,7 +153,7 @@ export default function AccountForm({ account, onClose, onSaved, onDeleted, defa
   return (
     <Modal title={account ? `Edit ${account.brand}` : 'Add account'} onClose={onClose}
       footer={<>
-        {account && can('admin') && <button className="btn btn-danger" style={{ marginRight: 'auto' }} onClick={remove}>Delete</button>}
+        {account && has('products.manage') && <button className="btn btn-danger" style={{ marginRight: 'auto' }} onClick={remove}>Delete</button>}
         <button className="btn" onClick={onClose}>Cancel</button>
         <button className="btn btn-primary" form="acct-form" disabled={busy}>{busy ? (auto && f.sync_enabled ? 'Adding & fetching numbers…' : 'Saving…') : account ? 'Save changes' : 'Add account'}</button>
       </>}>
