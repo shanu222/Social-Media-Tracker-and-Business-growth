@@ -27,6 +27,8 @@ export function setToken(t: string | null) {
   }
 }
 export const hasToken = () => Boolean(token);
+export const apiUrl = (path: string) => BASE + path;
+export const authHeader = (): Record<string, string> => (token ? { Authorization: `Bearer ${token}` } : {});
 
 export class ApiError extends Error {
   status: number;

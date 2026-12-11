@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Copy, Download, FileText, Film, Image as ImageIcon } from 'lucide-react';
-import { api, ApiError } from '../../api';
+import { api, ApiError, apiUrl, authHeader } from '../../api';
 import { useToast, bytes } from '../../lib';
 
 export interface FileLite { id: number; name: string; mime: string; size: number }
@@ -11,6 +11,23 @@ const SMALL_LIMIT = 20 * 1024 * 1024;
  * Uploads a file. Small files go through the API; large ones (videos, reels) are sent straight to
  * Cloudflare R2 with a signed link so nothing big passes through the server.
  */
+function putWithProgress(url: string, file: File, headers: Record<string, string>, onProgress?: (pct: number) => void) {
+  return new Promise<void>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('PUT', url);
+    for (const [k, v] of Object.entries(headers)) xhr.setRequestHeader(k, v);
+    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress?.(Math.round((e.loaded / e.total) * 99));
+    xhr.onload = () => {
+      if (xhr.status < 300) return resolve();
+      let msg = `Upload failed (${xhr.status}).`;
+      try { msg = JSON.parse(xhr.responseText).error || msg; } catch { /* not JSON */ }
+      reject(new ApiError(msg, xhr.status));
+    };
+    xhr.onerror = () => reject(new ApiError('Upload failed. Check your connection and try again.', 0));
+    xhr.send(file);
+  });
+}
+
 export async function uploadFile(
   file: File,
   meta: Record<string, string | number | null | undefined>,
@@ -30,15 +47,16 @@ export async function uploadFile(
     task_id: meta.task_id ? Number(meta.task_id) : null, note: meta.note || null,
   };
   const p = await api.post<{ key: string; uploadUrl: string; headers: Record<string, string> }>('/files/presign', body);
-  await new Promise<void>((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open('PUT', p.uploadUrl);
-    for (const [k, v] of Object.entries(p.headers)) xhr.setRequestHeader(k, v);
-    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress?.(Math.round((e.loaded / e.total) * 99));
-    xhr.onload = () => (xhr.status < 300 ? resolve() : reject(new ApiError(`Upload to cloud storage failed (${xhr.status}).`, xhr.status)));
-    xhr.onerror = () => reject(new ApiError('Upload to cloud storage was blocked. Add the CORS rule to the R2 bucket (see README).', 0));
-    xhr.send(file);
-  });
+  try {
+    // Straight to cloud storage (fastest)
+    await putWithProgress(p.uploadUrl, file, p.headers, onProgress);
+  } catch (e) {
+    if (e instanceof ApiError && e.status !== 0 && e.status !== 403) throw e;
+    // Blocked by the bucket's settings or the network: send it through the server instead
+    onProgress?.(0);
+    await putWithProgress(apiUrl(`/files/stream?key=${encodeURIComponent(p.key)}`), file,
+      { 'Content-Type': body.mime, ...authHeader() }, onProgress);
+  }
   const r = await api.post<{ id: number }>('/files/complete', { ...body, key: p.key });
   onProgress?.(100);
   return r;

@@ -188,7 +188,7 @@ Then **Settings → Send a test email to me**. (SMTP via `SMTP_HOST/PORT/USER/PA
 
 **AI:** set any of `OPENAI_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY` (and the optional model/fallback variables in `backend/.env.example`). Then **Settings → AI providers → Test keys**.
 
-**Large uploads:** in Cloudflare → R2 → your bucket → **Settings → CORS Policy → Add**, paste:
+**Large uploads:** nothing is required: if the browser can't upload straight to R2, the file goes through the server automatically. At start-up the API also tries to set the bucket's CORS rule from `CORS_ORIGINS` (works when the R2 token has *Admin Read & Write*). For the fastest uploads you can set it by hand: Cloudflare → R2 → your bucket → **Settings → CORS Policy → Add**, paste:
 ```json
 [
   {

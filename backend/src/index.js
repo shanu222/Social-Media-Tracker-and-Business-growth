@@ -1,4 +1,5 @@
 import express from 'express';
+import { applyBucketCors } from './storage.js';
 import { setupSuperAdmin } from './permissions.js';
 import helmet from 'helmet';
 import cors from 'cors';
@@ -249,6 +250,7 @@ async function start() {
   app.listen(config.port, () => {
     console.log(`Growth Desk API listening on :${config.port}`);
     watchCredentialsSite();
+    applyBucketCors(config.corsOrigins).catch(() => {});
   });
 }
 

@@ -8,7 +8,8 @@ import { many, one } from '../db.js';
 import { requireRole } from '../auth.js';
 import { audit } from '../audit.js';
 import { config } from '../config.js';
-import { storageEnabled, putObject, deleteObject, signedDownloadUrl, signedViewUrl, signedUploadUrl, headObject } from '../storage.js';
+import { storageEnabled, putObject, deleteObject, signedDownloadUrl, signedViewUrl, signedUploadUrl, headObject, streamToStorage } from '../storage.js';
+import { Transform } from 'node:stream';
 import { contentTypeFor } from './library.js';
 import { canAccessProduct, productIdsFor } from '../access.js';
 import { notify, productAudience } from '../notify.js';
@@ -122,6 +123,32 @@ router.post('/presign', requireRole('manager'), ah(async (req, res) => {
   const safeName = path.basename(b.name).replace(/[^\w.\- ]+/g, '_').slice(0, 150) || 'file';
   const key = `uploads/${req.user.id}/${new Date().toISOString().slice(0, 7)}/${crypto.randomUUID()}${path.extname(safeName).toLowerCase()}`;
   res.json({ key, uploadUrl: await signedUploadUrl(key, b.mime), headers: { 'Content-Type': b.mime } });
+}));
+
+/**
+ * Step 1, fallback: when the browser can't reach the bucket directly (blocked by the bucket's
+ * CORS settings or a network), it sends the file here and the server streams it into R2.
+ */
+const KEY_RE = /^uploads\/\d+\/\d{4}-\d{2}\/[0-9a-f-]{36}(\.[a-z0-9]{1,8})?$/;
+router.put('/stream', requireRole('manager'), ah(async (req, res) => {
+  if (!storageEnabled) return res.status(503).json({ error: 'Cloud storage is not configured yet.' });
+  const key = String(req.query.key || '');
+  if (!KEY_RE.test(key) || !key.startsWith(`uploads/${req.user.id}/`)) return res.status(403).json({ error: 'Upload key does not belong to you.' });
+  const mime = String(req.headers['content-type'] || '').split(';')[0].trim();
+  if (!ALLOWED.has(mime)) return res.status(400).json({ error: 'This file type is not allowed. Upload images, videos, PDFs, CSV or Office files.' });
+  const max = MAX_DIRECT_GB * 1024 ** 3;
+  if (Number(req.headers['content-length'] || 0) > max) return res.status(413).json({ error: `Files can be up to ${MAX_DIRECT_GB} GB.` });
+  let seen = 0;
+  const limiter = new Transform({
+    transform(chunk, _enc, cb) {
+      seen += chunk.length;
+      if (seen > max) return cb(Object.assign(new Error(`Files can be up to ${MAX_DIRECT_GB} GB.`), { status: 413 }));
+      cb(null, chunk);
+    },
+  });
+  req.on('aborted', () => limiter.destroy(new Error('Upload cancelled.')));
+  await streamToStorage(key, req.pipe(limiter), mime);
+  res.json({ ok: true, size: seen });
 }));
 
 /** Step 2: confirm the object landed in R2 and register it (in the product library too). */

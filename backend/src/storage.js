@@ -1,4 +1,5 @@
-import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand, HeadObjectCommand } from '@aws-sdk/client-s3';
+import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand, HeadObjectCommand, PutBucketCorsCommand } from '@aws-sdk/client-s3';
+import { Upload } from '@aws-sdk/lib-storage';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { config, r2Enabled } from './config.js';
 
@@ -64,6 +65,33 @@ export async function signedDownloadUrl(key, filename, seconds = 300) {
 export async function signedUploadUrl(key, contentType, seconds = 3600) {
   ensure();
   return getSignedUrl(client, new PutObjectCommand({ Bucket: config.r2.bucket, Key: key, ContentType: contentType }), { expiresIn: seconds });
+}
+
+/**
+ * Lets the app's own pages upload straight to the bucket: sets the bucket's CORS rule to the
+ * CORS_ORIGINS list. Needs an R2 token with "Admin Read & Write"; with a narrower token this
+ * fails quietly and uploads go through the server instead (see streamToStorage).
+ */
+export async function applyBucketCors(origins) {
+  if (!client || !origins?.length) return false;
+  try {
+    await client.send(new PutBucketCorsCommand({
+      Bucket: config.r2.bucket,
+      CORSConfiguration: { CORSRules: [{ AllowedOrigins: origins, AllowedMethods: ['PUT', 'GET', 'HEAD'], AllowedHeaders: ['*'], ExposeHeaders: ['ETag'], MaxAgeSeconds: 3600 }] },
+    }));
+    console.log(`[storage] bucket CORS rule set for ${origins.join(', ')}`);
+    return true;
+  } catch (e) {
+    console.warn(`[storage] could not set the bucket CORS rule (${e.name || e.message}); large uploads will go through the server.`);
+    return false;
+  }
+}
+
+/** Streams an upload into the bucket in parts, without holding the whole file in memory. */
+export async function streamToStorage(key, body, contentType) {
+  ensure();
+  await new Upload({ client, params: { Bucket: config.r2.bucket, Key: key, Body: body, ContentType: contentType }, queueSize: 3, partSize: 10 * 1024 * 1024 }).done();
+  return key;
 }
 
 export async function headObject(key) {
